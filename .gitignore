@@ -1,0 +1,48 @@
+# 财务导出可能含明文密码，包括浏览器重复下载的副本
+finance-console.json
+finance-console ([0-9]*).json
+finance-console-[0-9]*.json
+finance-console [0-9]*.json
+
+# DSH 本地状态和应用队列
+.dsh/
+host-apps.json
+
+# 本地配置和密钥
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.template
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Node.js 依赖、缓存和构建产物
+node_modules/
+.pnpm-store/
+.npm/
+.cache/
+dist/
+build/
+coverage/
+.nyc_output/
+*.tgz
+*.tsbuildinfo
+
+# 日志和临时文件
+logs/
+*.log
+tmp/
+*.tmp
+*.swp
+*~
+
+# 编辑器和操作系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
