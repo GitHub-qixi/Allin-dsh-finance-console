@@ -1,0 +1,13 @@
+{
+  "meta": {
+    "title": "Finance console",
+    "description": "A full-page Finance console in the left sidebar, shown as soon as the app opens. New conversation picks a site account or an app first and then starts a brand-new Conversation; Run, Fill composer, and Open each start their own Conversation too (nothing is reused), and Open also loads the site in the Sidebar browser at once. The instruction never carries the password. Credentials stay in this browser's local storage (plain text, prototype only); do not enter real passwords on a shared machine."
+  },
+  "type": {
+    "label": "Finance console"
+  },
+  "guide": {
+    "title": "Finance console",
+    "description": "Site accounts, apps, and the Sidebar browser"
+  }
+}
