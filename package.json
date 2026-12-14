@@ -1,7 +1,7 @@
 {
   "name": "dsh-finance-console",
   "version": "0.3.3",
-  "private": true,
+  "private": false,
   "description": "Finance console page for the left sidebar: website accounts (site + credentials), automation apps, and one-click dispatch to the Agent.",
   "type": "module",
   "exports": {
