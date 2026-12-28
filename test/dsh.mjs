@@ -91,9 +91,18 @@ try {
   const shot=name=>page.screenshot({path:join(results,'dsh-'+name+'.png'),animations:'disabled'})
   await page.goto(login)
   await fc.waitFor()
-  await page.getByRole('button',{name:'继续',exact:true}).click({timeout:3500}).catch(()=>{})
-  await page.waitForTimeout(800)
+  // The host can start the plugin before either first-use window has opened.
+  // Only handle the two known prompts in this freshly created test profile.
+  const preview=page.getByText('预览版说明',{exact:true}).first()
+  const welcome=page.getByText('开始使用',{exact:true}).first()
+  await preview.or(welcome).first().waitFor({state:'visible',timeout:15000})
+  if (await preview.isVisible()) {
+    await page.getByRole('button',{name:'继续',exact:true}).click()
+    await preview.waitFor({state:'hidden'})
+  }
+  await welcome.waitFor({state:'visible',timeout:15000})
   await page.keyboard.press('Escape')
+  await welcome.waitFor({state:'hidden'})
   await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.apps.length===12,KEY)
   const data=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY)
   assert.ok(data.entries.length>=19 && !JSON.stringify(data).includes('"password"'))

@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import * as Collapsible from '@radix-ui/react-collapsible'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Copy, Eye, FileSearch } from 'lucide-react'
+import { QUERIES } from '../shared/platforms.js'
 import { CustomerEditor } from './Customers.jsx'
 import { AlarmClock, Bell, Bot, CalendarClock, Check, CheckCheck, Edit3, Mail,
   Pause, Play, Plus, RefreshCw, Settings2, Trash2, UserPlus, MessageSquarePlus } from 'lucide-react'
 import {
   MONTHLY_DOCUMENTS, RESULTS, STATUS, TARGETS, TYPES, addDays, daysUntil, isDue, nextAnniversary, messageFor,
-  inspectionPreview, recipients, recipientIssue, scheduledNotice, validDay,
+  collectionText, existingCollection, inspectionPreview, missingDocuments, monthLabel, nextCollection, recipients,
+  recipientIssue, scheduledNotice, statedMonth, validDay,
 } from '../shared/followup.js'
 import { Badge, Btn, DateField, Empty, Field, Filters, Head, IconBtn, Mark, Modal, Rows, SearchBox, Select,
   byId, dueLabel, matches, timeLabel, useDesk, SwitchField } from './ui.jsx'
@@ -18,6 +20,22 @@ function inScope(p, filter, today) {
   if (p.status !== 'active') return false
   if (filter === 'renewal') return p.type === 'renewal' && p.due >= today && daysUntil(p.due, today) <= 30
   return filter === 'late' ? p.due < today : isDue(p, today)
+}
+
+export function RemindMe({ plan }) {
+  const { desk, command, toast } = useDesk()
+  const [busy,setBusy] = useState(false)
+  if (plan.target!=='inbox' || !isDue(plan,desk.today)) return null
+  async function remind() {
+    setBusy(true)
+    try {
+      const preview = inspectionPreview({ ...desk, plans:[plan] })
+      const result = await command('inspect',{ ...preview,confirmed:true })
+      toast(result.inbox ? '已在工作台提醒，仅处理这项计划' : '计划已变更或已提醒，请核对通知记录')
+    } catch (error) { toast(error.message) }
+    finally { setBusy(false) }
+  }
+  return <Btn kind="link" icon={Bell} onClick={remind} disabled={busy || desk.running}>现在提醒我</Btn>
 }
 
 function History({ history, today, plans }) {
@@ -49,8 +67,9 @@ export function Reminders() {
   const { desk, show, filter, setFilter, query, setQuery } = useDesk()
   const { customers, plans, today, settings, running } = desk
   const clients = new Map(customers.map(c=>[c.id,c]))
+  const reminded = new Set(desk.history.filter(h=>h.day===today && h.status==='inbox').map(h=>h.plan))
   const list = filter==='history' ? [] : plans.filter(p => inScope(p,filter,today) && matches(query,p.title,TYPES[p.type],
-    clients.get(p.customerId)?.name, clients.get(p.customerId)?.owner))
+    clients.get(p.customerId)?.name, clients.get(p.customerId)?.owner, p.materialMonth, monthLabel(p.materialMonth)))
     .sort((a,b) => Number(b.status==='active')-Number(a.status==='active') || a.due.localeCompare(b.due))
   const create = () => show('plan', { due: today })
   return <>
@@ -63,21 +82,36 @@ export function Reminders() {
       <div className="fc-main"><strong>{settings.enabled ? '每天 ' + settings.time + ' 自动巡检' : '自动巡检已暂停'}</strong>
         <small>北京时间 · 上次巡检 {timeLabel(settings.lastScan)}　{desk.mail ? '已配置邮件' : '未配置邮件'}</small>
       </div>
-      <Btn icon={RefreshCw} onClick={() => show('inspect')} disabled={running}>{running ? '巡检中' : '立即巡检'}</Btn>
+      <Btn icon={RefreshCw} title="先预览所有客户今天符合条件的计划" onClick={() => show('inspect')} disabled={running}>
+        {running ? '巡检中' : '立即巡检'}
+      </Btn>
     </div>
     <div className="fc-toolbar"><Filters options={options} value={filter} set={setFilter}/>
       <SearchBox value={query} onChange={setQuery} placeholder="搜索跟进记录"/></div>
     {filter === 'history' ? <History {...desk}/> : <div className="fc-list">
-      <Rows items={list} key={filter+'|'+query}>{p => <div key={p.id} className="fc-row">
+      <Rows items={list} key={filter+'|'+query}>{p => {
+        const missing = missingDocuments(p)
+        const pending = isDue(p,today)
+        return <div key={p.id} className="fc-row">
         <Mark icon={p.type === 'renewal' ? RefreshCw : CalendarClock} tone={p.type === 'renewal' ? 'people' : 'books'}/>
         <div className="fc-main"><button className="fc-title-btn" onClick={() => show('planDetail',p)}>{p.title}</button>
           <small>{clients.get(p.customerId)?.name}　{TYPES[p.type]}
-            {!!p.documents?.length && '　已收 ' + p.received.length + '/' + p.documents.length}</small></div>
+            {p.materialMonth && ' · '+monthLabel(p.materialMonth)}
+            {!!p.documents?.length && '　已收 ' + p.received.length + '/' + p.documents.length}</small>
+          {p.status==='active' && missing.length>0 && <small className="fc-missing" title={missing.join('、')}>
+            尚缺 {missing.slice(0,2).join('、')}{missing.length>2 && '等 '+missing.length+' 项'}</small>}
+        </div>
         <div className="fc-count"><Badge tone={p.status !== 'active' ? '' : p.due < today ? 'bad' : 'ok'}>
           {p.status === 'active' ? dueLabel(p.due,today) : STATUS[p.status]}</Badge><small>{p.due}</small></div>
         {p.status === 'active' && <div className="fc-notice-cell">
-          <span>{TARGETS[p.target]}</span><small>{nextLabel(p,today,settings)}</small></div>}
+          <span>{TARGETS[p.target]}</span>
+          {pending && <div className="fc-due-now"><small className="fc-pending">{p.target!=='inbox' && settings.enabled && settings.lastAuto>=today
+            ? '今天尚未提醒，可立即巡检' : '今天尚未提醒'}</small><RemindMe plan={p}/></div>}
+          {reminded.has(p.id) && <small>今天已在工作台提醒</small>}
+          <small>{nextLabel(p,today,settings)}</small></div>}
         <div className="fc-actions">
+          {p.status==='done' && !!p.documents?.length && !missing.length &&
+            <Reconcile customer={clients.get(p.customerId)} plan={p}/>}
           {p.status === 'active' && (p.documents?.length
             ? <Btn icon={Check} kind="soft" onClick={() => show('received', p)}>登记收件</Btn>
             : <Btn icon={Check} kind="soft" onClick={() => show('status', { plan:p, status:'done' })}>完成</Btn>)}
@@ -85,8 +119,11 @@ export function Reminders() {
           <Btn kind="link" onClick={() => show('planDetail',p)}>详情</Btn>
           <IconBtn label={'编辑' + p.title} icon={Edit3} onClick={() => show('plan',p)}/>
         </div>
-      </div>}</Rows>
-      {!list.length && <Empty icon={CalendarClock} title={plans.length ? '此分类下暂无匹配的事项' : '还没有跟进计划'}
+      </div>}}</Rows>
+      {!list.length && filter==='today' && !query && plans.length>0 ? <Empty icon={CheckCheck}
+        title="今天没有待提醒的事项" info="已处理的事项可在通知记录中查看。">
+        <Btn icon={Bell} onClick={()=>setFilter('history')}>查看通知记录</Btn>
+      </Empty> : !list.length && <Empty icon={CalendarClock} title={plans.length ? '此分类下暂无匹配的事项' : '还没有跟进计划'}
         info={customers.length ? '可设置服务续约、回款和资料催收。' : '先登记客户，再安排提醒。'}>
         <Btn icon={customers.length ? Plus : UserPlus} onClick={create}>{customers.length ? '新建跟进' : '添加客户并跟进'}</Btn>
       </Empty>}
@@ -111,24 +148,48 @@ function Preview({ plan, customer, only, day }) {
   })}</div>
 }
 
+function CollectionNote({ text }) {
+  const input = useRef(null)
+  const [result,setResult] = useState(null)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setResult({ text, message:'已复制，粘贴前请核对客户。工作台没有发送消息。' })
+    } catch {
+      input.current?.focus()
+      input.current?.select()
+      setResult({ text, message:'无法自动复制，已选中文字。请使用系统复制功能。' })
+    }
+  }
+  return <section className="fc-copy-note" aria-label="给客户的催收话术">
+    <div className="fc-line">
+      <strong>微信催收话术</strong>
+      <Btn kind="soft" icon={Copy} onClick={copy}>复制微信话术</Btn>
+    </div>
+    <textarea ref={input} aria-label="催收话术" rows={Math.min(8,text.split('\n').length+1)}
+      readOnly value={text} onFocus={e=>e.currentTarget.select()}/>
+    <small role="status">{result?.text === text ? result.message : '仅列出尚缺资料，复制后由你自行发送。'}</small>
+  </section>
+}
+
 function Schedule({plan,today,settings}) {
   return <div className="fc-schedule-note">
     <strong>{nextLabel(plan,today,settings)}</strong>
     <p>{settings.enabled ? '每天 ' + settings.time + '（北京时间）巡检' : '自动巡检已暂停'}，每 {plan.interval} 天提醒一次，直到完成或暂停。</p>
     {plan.target === 'both' && <p>客户和负责人分别收到邮件，彼此看不到对方邮箱。</p>}
     {plan.target === 'handoff' && <p>截至 {plan.due} 只通知客户，{addDays(plan.due,1)} 起只通知负责人。</p>}
-    {settings.enabled && settings.lastAuto === today && isDue(plan,today) &&
-      <p>今天已经自动巡检。需要今天提醒时，保存后可使用「立即巡检」。</p>}
+    {plan.target!=='inbox' && settings.enabled && settings.lastAuto === today && isDue(plan,today) &&
+      <p>今天已经自动巡检。如需今天发信，可用「立即巡检」预览所有客户的待提醒计划，核对后再执行。</p>}
   </div>
 }
 
 export function PlanEditor({ item }) {
-  const { desk: { customers, today, settings, mail }, command, toast, hide, show } = useDesk()
+  const { desk: { customers, today, settings, mail }, command, toast, hide, go, show } = useDesk()
   const [review, setReview] = useState(false)
   const [editing, editCustomer] = useState(null)
   const [details, update] = useState({
     customerId:customers.length===1 ? customers[0].id : '', type:'renewal', title:'代理记账服务续约', message:'',
-    lead:30, interval:7, due:addDays(today, 30), target:'inbox', status:'active', ...item,
+    lead:30, interval:7, due:addDays(today, 30), target:'inbox', status:'active', materialMonth:'', ...item,
   })
   const [documentText, setDocuments] = useState((item.type === 'materials' ? item.documents || [] : MONTHLY_DOCUMENTS).join('\n'))
   const draft = { ...details, snooze:item.due === details.due ? item.snooze : '', documents:details.type === 'materials'
@@ -150,8 +211,10 @@ export function PlanEditor({ item }) {
     if (email && !confirmed) throw new Error('请核对通知并确认发送权限')
     await command('savePlan', { ...draft, lead:Number(draft.lead), interval:Number(draft.interval),
       confirmed, customerRev:customer?.rev })
-    hide()
-    toast(draft.status === 'active' ? '跟进计划已保存' : '已保存，原计划状态保持不变')
+    if (item.fromMonth) go('plans')
+    else hide()
+    toast(item.fromMonth ? '已创建下月计划，原收件记录已保留' :
+      draft.status === 'active' ? '跟进计划已保存' : '已保存，原计划状态保持不变')
   }
   const ready = validDay(draft.due) && Number(draft.interval) >= 1 && Number(draft.interval) <= 365
     && Number(draft.lead) >= 0 && Number(draft.lead) <= 365
@@ -161,12 +224,17 @@ export function PlanEditor({ item }) {
     <Schedule plan={draft} today={today} settings={settings}/>
     <Preview plan={draft} customer={customer}/>
   </Modal>
-  return <Modal key="edit" wide title={item.id ? '编辑跟进计划' : '新建跟进'} onSubmit={submit}
+  return <Modal key="edit" wide title={item.id ? '编辑跟进计划' : item.fromMonth ? '核对下月计划' : '新建跟进'} onSubmit={submit}
     submit={email ? '预览邮件' : '保存计划'} disabled={!!issue || !customer}>
     {item.followup && <p className="fc-step-note">第 2 / 2 步　客户资料已保存。设置跟进计划，取消后仍可在客户管理中找到客户。</p>}
+    {item.fromMonth && <p className="fc-step-note">本期已收齐。下月沿用清单和提醒间隔，收件从零开始。请核对所属月、到期日和通知对象，保存后才会新建计划。</p>}
+    {ready && draft.target==='inbox' && isDue(draft,today) &&
+      settings.enabled && settings.lastAuto===today && <small className="fc-step-note">
+        今天已完成自动巡检。保存后在「催单与续约」点「现在提醒我」，只提醒这项计划，不处理其他客户。
+      </small>}
     <div className="fc-form">
-      <Field label="客户"><Select required disabled={!!item.id} values={[[ '', '请选择跟进客户' ],...customers.map(c => [c.id,c.name])]} {...bind('customerId')}/></Field>
-      <Field label="跟进类型"><Select values={TYPES} value={draft.type} onChange={e => changeType(e.target.value)}/></Field>
+      <Field label="客户"><Select required disabled={!!item.id || item.fromMonth} values={[[ '', '请选择跟进客户' ],...customers.map(c => [c.id,c.name])]} {...bind('customerId')}/></Field>
+      <Field label="跟进类型"><Select disabled={!!item.fromMonth} values={TYPES} value={draft.type} onChange={e => changeType(e.target.value)}/></Field>
       <Field label="事项名称" wide><input required maxLength="100" {...bind('title')}/></Field>
       <DateField label="约定到期日" required {...bind('due')}/>
       <Field label="通知对象"><Select values={TARGETS} {...bind('target')}/></Field>
@@ -181,6 +249,9 @@ export function PlanEditor({ item }) {
         '到期日及之前只通知客户，' + addDays(draft.due,1) + ' 起只通知负责人。' : '请在下一步核对地址、内容和频率。'}预览不会发送邮件。</small>}
       <Field label="提前多少天开始"><input type="number" required min="0" max="365" {...bind('lead')}/></Field>
       <Field label="每隔多少天提醒"><input type="number" required min="1" max="365" {...bind('interval')}/></Field>
+      {draft.type === 'materials' && <Field label="资料所属月（可选）" wide hint="用于催收话术与票账核对。跨月收件时请填写实际做账月份。">
+        <input type="month" {...bind('materialMonth')}/>
+      </Field>}
       {draft.type === 'materials' && <Field label="资料清单" hint="每行一项。后续只催未收资料，全部收齐后自动完成。" wide>
         <textarea value={documentText} onChange={e => setDocuments(e.target.value)} rows="4"/>
       </Field>}
@@ -193,10 +264,25 @@ export function PlanEditor({ item }) {
   </Modal>
 }
 
-export function PlanDetail({ item }) {
+function Reconcile({ customer, plan, full=false }) {
+  const { show } = useDesk()
+  if (!customer) return null
+  const period = statedMonth(plan)
+  return <Btn icon={FileSearch} kind={full ? 'primary' : 'soft'}
+    onClick={()=>show('task',{ subject:customer.name, period, query:QUERIES[2] })}>
+    {full ? '核对'+(monthLabel(period) || '本期')+'票账' : '票账核对'}</Btn>
+}
+
+export function PlanDetail({ item: initial }) {
   const { desk, show, command, toast } = useDesk()
+  const item = byId(desk.plans,initial.id)
+  if (!item) return <Modal title="计划已删除"><p>该计划已在其他窗口删除。</p></Modal>
   const customer = byId(desk.customers,item.customerId)
   const active = item.status === 'active'
+  const collected = item.documents?.length > 0 && !missingDocuments(item).length
+  const next = collected && nextCollection(item)
+  const existing = existingCollection(desk.plans,next)
+  const note = collectionText(item,customer)
   const latest = desk.history.filter(h => h.plan === item.id).slice(0,5)
   function remove() {
     show('confirm', { title:'删除计划', info:'删除「' + item.title + '」及其通知记录，之后将停止提醒。', submit:'删除', danger:true,
@@ -205,36 +291,59 @@ export function PlanDetail({ item }) {
   return <Modal title={item.title}>
     <div className="fc-line">{customer && <button className="fc-title-btn" onClick={()=>show('customerDetail',customer)}>{customer.name}</button>}
       <Badge>{TYPES[item.type]} · {STATUS[item.status]}</Badge></div>
-    <p>到期日 {item.due}，提前 {item.lead} 天开始。</p>
+    <p>{item.type==='materials' && '资料所属月 '+(monthLabel(statedMonth(item)) || '未指定')+'　'}到期日 {item.due}，提前 {item.lead} 天开始。</p>
+    {collected && <div className="fc-actions">
+      <Reconcile customer={customer} plan={item} full/>
+      {existing ? <Btn icon={CalendarClock} onClick={()=>show('planDetail',existing)}>查看已建下月计划</Btn> :
+        next && <Btn icon={CalendarClock} onClick={()=>show('plan',{ ...next,fromMonth:true })}>沿用到下月</Btn>}
+    </div>}
     {active && <Schedule plan={item} today={desk.today} settings={desk.settings}/>}
     <div className="fc-actions">
+      <RemindMe plan={item}/>
       {!!item.documents?.length && <Btn icon={Check} kind="soft" onClick={() => show('received',item)}>
         登记收件（{item.received.length}/{item.documents.length}）</Btn>}
       {active ? <>
         <Btn kind="primary" icon={CheckCheck} onClick={() => show('status',{plan:item,status:'done'})}>完成</Btn>
         <Btn icon={AlarmClock} onClick={() => show('snooze',item)}>稍后提醒</Btn>
         <Btn icon={Pause} onClick={() => show('status',{plan:item,status:'paused'})}>暂停</Btn>
-      </> : <Btn icon={Play} onClick={() => show('authorize',{ plan:item })}>恢复跟进</Btn>}
+      </> : !collected && <Btn icon={Play} onClick={() => show('authorize',{ plan:item })}>恢复跟进</Btn>}
       <Btn icon={Edit3} onClick={() => show('plan',item)}>编辑</Btn>
-      {customer && <Btn icon={MessageSquarePlus} onClick={()=>show('contact',customer)}>记录沟通</Btn>}
+      {customer && <Btn icon={MessageSquarePlus} onClick={()=>show('contact',{...customer,returnPlanId:item.id})}>记录沟通</Btn>}
       <IconBtn icon={Trash2} label="删除计划" onClick={remove}/>
     </div>
-    <Preview plan={item} customer={customer}/>
+    {item.status==='done' ? <p className="fc-step-note">{collected
+      ? (item.receivedDay ? item.receivedDay+' ' : '')+'已收齐 '+item.received.length+'/'+item.documents.length+'，提醒已停止。'
+      : '本期已完成，后续提醒已停止。'}</p> : <>
+      {note && <CollectionNote text={note}/>}
+      {item.target!=='inbox' || !note
+        ? <Preview plan={item} customer={customer}/>
+        : <details><summary>查看工作台内部提醒</summary><Preview plan={item} customer={customer}/></details>}
+    </>}
     {!!latest.length && <><strong>最近通知</strong>{latest.map(h => <div key={h.id} className="fc-line">
       <span>{timeLabel(h.stamp)}　{TARGETS[h.role]}</span><span>{RESULTS[h.status]} {h.detail}</span></div>)}</>}
   </Modal>
 }
 
 export function Received({ item }) {
-  const { command, toast, hide } = useDesk()
+  const { desk, command, toast, hide, show } = useDesk()
+  const customer = byId(desk.customers,item.customerId)
   const [received, set] = useState(item.received)
   const complete = received.length === item.documents.length
-  return <Modal title="登记收件" submit={complete ? '收齐并完成' : '保存进度'} onSubmit={async () => {
+  const draft = complete && item.status==='active' && nextCollection(item)
+  const next = draft && !existingCollection(desk.plans,draft) && draft
+  return <Modal title="登记收件" submit={complete ? '收齐并完成' : '保存进度'}
+    footer={next ? <Btn type="submit" value="next" icon={CalendarClock}>收齐并安排下月</Btn> :
+      !complete && item.status==='active' && <Btn type="submit" value="view" icon={Eye}>保存并查看话术</Btn>}
+    onSubmit={async mode => {
     await command('received',{ id:item.id,rev:item.rev,received })
     toast(complete ? '资料已收齐，后续提醒已停止' : '已保存收件进度')
-    hide()
+    if (mode==='next' && next) show('plan',{ ...next,fromMonth:true })
+    else if (mode==='view' && !complete) show('planDetail',item)
+    else hide()
   }}>
-    <p>{item.title} · 已收 {received.length}/{item.documents.length} 项。勾选已收到的资料，后续只提醒缺项。</p>
+    <div className="fc-line"><strong>{customer?.name}</strong><Badge>资料所属月 {monthLabel(statedMonth(item)) || '未指定'}</Badge></div>
+    <p>{item.title} · {item.due} 到期 · 已收 {received.length}/{item.documents.length} 项。勾选已收到的资料，后续只提醒缺项。</p>
+    {draft && !next && <small>已安排下月计划，可在本期详情中查看。</small>}
     {item.documents.map(name => <label className="fc-check" key={name}>
       <input type="checkbox" checked={received.includes(name)}
         onChange={e => set(e.target.checked ? [...received,name] : received.filter(s => s !== name))}/>{name}</label>)}
@@ -309,7 +418,7 @@ export function Inspect() {
     hide()
   }
   return <Modal title="立即巡检" submit="执行本次巡检" onSubmit={submit} consent={external.length > 0 && 'inspect'}>
-    <p>当前有 {due.length} 个计划符合条件，含 {external.length} 个邮件计划。本次忽略自动巡检时间与总开关，已暂停、已完成及今日已提醒的计划会跳过。</p>
+    <p>当前有 {due.length} 个计划符合条件，含 {external.length} 个邮件计划。范围包括所有客户，不受列表筛选影响。本次忽略自动巡检时间与总开关，已暂停、已完成及今日已提醒的计划会跳过。</p>
     {due.map(p => p.target === 'inbox'
       ? <div key={p.id} className="fc-line"><span>{byId(desk.customers,p.customerId)?.name} · {p.title}</span><small>仅工作台</small></div>
       : <details key={p.id}><summary>{byId(desk.customers,p.customerId)?.name} · {p.title} · {recipients(p,byId(desk.customers,p.customerId),desk.today).map(r => r.address).join('、')}</summary>
@@ -318,7 +427,7 @@ export function Inspect() {
 }
 
 export function Settings() {
-  const { desk:{settings,mail}, command, toast, hide } = useDesk()
+  const { desk:{settings,mail,running}, command, toast, hide, show } = useDesk()
   const [value, set] = useState(settings)
   const [status, report] = useState('')
   async function verify() {
@@ -331,7 +440,11 @@ export function Settings() {
   }}>
     <SwitchField label="启用每日自动巡检" checked={value.enabled} set={enabled => set({ ...value,enabled })}/>
     <Field label="每日巡检时间（北京时间）"><input type="time" required value={value.time} onChange={e => set({ ...value,time:e.target.value })}/></Field>
-    <p>DSH 后台运行即可，关闭工作台页面不影响巡检。当日错过巡检时，重启 DSH 会补查一次。今天巡检后新建的事项可用「立即巡检」。</p>
+    <p>DSH 在后台运行时会按时巡检，当天重启会补查。仅处理一项内部提醒，请在该计划旁点「现在提醒我」。下方「立即巡检」会预览所有客户的待提醒计划。</p>
+    {settings.enabled===value.enabled && settings.time===value.time
+      ? <div className="fc-actions"><Btn icon={RefreshCw} onClick={()=>show('inspect')} disabled={running}>立即巡检</Btn>
+        <small>先预览本次范围，确认后执行。</small></div>
+      : <small>请先保存设置，再前往「催单与续约」预览巡检。</small>}
     <hr/>
     <div className="fc-line"><strong>邮件通知</strong><Badge tone={mail ? 'ok' : ''}>{mail ? '已配置' : '未配置'}</Badge></div>
     <p>{mail ? '可以先检测邮箱是否可用。' : '工作台提醒可直接使用。给客户或负责人发邮件，需要先由管理员配置发信邮箱。'}</p>

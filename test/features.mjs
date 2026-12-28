@@ -4,6 +4,7 @@ import test from 'node:test'
 import { PLATFORMS, QUERIES } from '../shared/platforms.js'
 import { KEY } from '../src/store.js'
 import { openWorkbench } from './harness.mjs'
+import { replay } from './desktop-usability.mjs'
 
 const engine=process.env.QA_BROWSER || 'chromium'
 const date='2026-12-28T06:15:00Z'
@@ -38,6 +39,88 @@ function scenario(name,steps,options={}) {
     } finally { await close() }
   })
 }
+
+scenario('桌面试用三轮任务回归，单项催收、下月安排及只读票账草稿',async ({
+  page,shot,desk,outbound,stored,snapshot,back,click,inRow,label,
+})=>{
+  await desk.tick()
+  await page.reload()
+  await page.getByText('每日 09:00 巡检').waitFor({state:'attached'})
+  await replay(page,shot,3,desk.snapshot().today)
+  assert.equal(desk.snapshot().history.length,3)
+  assert.deepEqual(desk.snapshot().plans.map(p=>p.status),['active','done','active','done','done'])
+  assert.equal(outbound.length,0)
+  const state=await snapshot()
+  assert.equal(state.sent.length,0)
+  assert.equal(state.tabs.length,2)
+  assert.match(state.drafts['session-1'],/谷雨文具店[\s\S]*2026-12/)
+  const data=await stored()
+  assert.doesNotMatch(JSON.stringify(data),/谷雨文具店|2026-12|测试内部信息/)
+  assert.equal(data.apps[0].steps.length,4)
+  assert.equal(data.apps[0].readOnly,true)
+  await back()
+  await click('自动化')
+  await inRow(data.apps[0].name,'运行')
+  assert.equal(await label('客户或账套（可选）').inputValue(),'')
+  assert.equal(await label('所属期（可选）').inputValue(),'')
+},{email:false})
+
+scenario('桌面试用三轮窄屏深色回放，保存提示不遮挡详情和后续操作',async ({page,desk,shot,outbound})=>{
+  await desk.tick()
+  await page.reload()
+  await page.getByText('每日 09:00 巡检').waitFor({state:'attached'})
+  await page.evaluate(()=>document.body.setAttribute('data-ds-dark-theme',''))
+  await replay(page,async name=>{
+    await shot('narrow-'+name)
+    const overflow=await page.evaluate(()=>{
+      const elements=document.querySelectorAll('.fc,.fc-scroll,.fc-toast,.fc-event,.fc-row,.fc-modal,.fc-modal-content,.fc-footer')
+      return [...elements].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className)
+    })
+    assert.deepEqual(overflow,[],name+' 横向溢出 '+overflow.join(', '))
+    if (name==='r1-saved') {
+      const notice=await page.locator('.fc-toast').boundingBox()
+      const pane=await page.locator('.fc-scroll').boundingBox()
+      assert.ok(notice && pane && notice.y>=pane.y+pane.height-1,'保存提示不应遮盖可操作区域')
+    }
+  },3,desk.snapshot().today)
+  assert.equal(outbound.length,0)
+},{email:false,width:320,height:680})
+
+scenario('桌面试用单项提醒不会触发其他邮件，复制只含客户话术，剪贴板受限时可手动复制',async ({
+  page,desk,outbound,click,row,inRow,action,label,dialog,shot,
+})=>{
+  const {id} = await desk.command('saveCustomer',{name:'测试工坊',email:'sample@example.invalid',note:'内部结算'})
+  const data = {type:'materials',customerId:id,customerRev:1,due:desk.snapshot().today,lead:0,
+    interval:1,documents:['回单','报表'],message:'内部提示',target:'inbox'}
+  await desk.command('savePlan',{...data,title:'其他计划'})
+  await desk.command('savePlan',{...data,title:'其他邮件',target:'customer',confirmed:true})
+  const selected = await desk.command('savePlan',{...data,title:'本月催收'})
+  await page.setViewportSize({width:320,height:730})
+  await page.reload()
+  await page.getByText('每日 09:00 巡检').waitFor({state:'attached'})
+  await click('催单与续约')
+  await inRow('本月催收','现在提醒我')
+  await row('本月催收').getByText('今天已在工作台提醒').waitFor()
+  assert.deepEqual(desk.snapshot().history.map(h=>h.plan),[selected.id])
+  assert.equal(outbound.length,0)
+  await inRow('本月催收','详情')
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{ configurable:true,value:{
+      writeText:async text=>{window.copiedText=text},
+    }})
+  })
+  await action('复制微信话术')
+  await dialog.getByText(/已复制，粘贴前/).waitFor()
+  const text=await label('催收话术').inputValue()
+  assert.equal(await page.evaluate(()=>window.copiedText),text)
+  assert.doesNotMatch(text,/内部|负责人|example.invalid/)
+  await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('blocked')}})
+  await action('复制微信话术')
+  await dialog.getByText(/无法自动复制/).waitFor()
+  assert.equal(await label('催收话术').evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),text)
+  assert.ok(await dialog.locator('.fc-modal-content').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await shot('manual-copy')
+})
 
 scenario('19 个入口、12 个流程和 4 项联查均派发到对应侧栏且不自动发送',async ({
   page,stored,click,action,inRow,row,back,snapshot,

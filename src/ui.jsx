@@ -162,7 +162,7 @@ export function Modal({ title, children, onSubmit, submit = '保存', footer, da
     const dialog = ref.current
     const opener = document.activeElement
     dialog.showModal()
-    const first = dialog.querySelector('[cmdk-input],.fc-modal-content input:not([type=checkbox],[type=file]),.fc-modal-content textarea')
+    const first = dialog.querySelector('[cmdk-input],.fc-modal-content input:not([type=checkbox],[type=file]),.fc-modal-content textarea:not([readonly])')
     if (first && !danger) first.focus({preventScroll:true})
     return () => {
       dialog.close()

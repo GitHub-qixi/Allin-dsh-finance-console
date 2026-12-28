@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  CHANNELS, STATUS, TARGETS, TYPES, clock, isDue, isEmail, messageFor, missingDocuments, recipientIssue, recipients, validDay,
+  CHANNELS, STATUS, TARGETS, TYPES, clock, existingCollection, isDue, isEmail, messageFor, missingDocuments,
+  recipientIssue, recipients, validDay,
 } from '../shared/followup.js'
 
 export class InputError extends Error {}
@@ -40,8 +41,10 @@ function planFields(data) {
   const docs = data.type === 'materials' ? (data.documents || []) : []
   check(Array.isArray(docs) && docs.length <= 40, '资料清单最多可填 40 项')
   const documents = [...new Set(docs.map(name => field(name, 80, '资料名称', true)))]
+  const materialMonth = data.type === 'materials' ? field(data.materialMonth,7,'资料所属月') : ''
+  check(!materialMonth || validDay(materialMonth+'-01'), '请填写有效的资料所属月')
   return {
-    documents,
+    documents, materialMonth,
     customerId: data.customerId, type: data.type, title: field(data.title, 100, '事项名称', true),
     message: field(data.message, 1500, '提醒内容', false, true),
     due: data.due, lead: data.lead, interval: data.interval, target: data.target,
@@ -124,6 +127,16 @@ export function createDesk(file, mailer, now = () => new Date()) {
       && p.title === plan.title && p.due === plan.due && p.status !== 'done'), '已有相同跟进计划')
   }
 
+  function updateProgress(plan, received, day, previouslyComplete) {
+    plan.received = plan.documents.filter(name => received.includes(name))
+    if (plan.documents.length && !missingDocuments(plan).length) {
+      plan.status = 'done'
+      // Older completed records do not have a known date. Editing one must
+      // not make today appear to be its original collection date.
+      if (!previouslyComplete) plan.receivedDay = day
+    } else delete plan.receivedDay
+  }
+
   function edit(action, data) {
     const { day } = clock(now())
     if (action === 'saveCustomer') {
@@ -175,12 +188,20 @@ export function createDesk(file, mailer, now = () => new Date()) {
         id: randomUUID(), rev: 0, lastDay: '', snooze: '', status: 'active',
       }
       const plan = { ...prev, ...planFields(data) }
-      plan.received = plan.documents.filter(name => prev.received?.includes(name))
-      if (plan.documents.length && !missingDocuments(plan).length) plan.status = 'done'
+      updateProgress(plan,prev.received || [],day,prev.documents?.length && !missingDocuments(prev).length)
       check(typeof plan.customerId === 'string' && (!prev.customerId || plan.customerId === prev.customerId), '请核对客户')
       idle(prev.id)
       const customer = customerBy(plan.customerId)
       check(customer, '客户已不存在')
+      if (!data.id && data.previousPlanId) {
+        const previous = typeof data.previousPlanId === 'string' && planBy(data.previousPlanId)
+        check(plan.type === 'materials' && previous?.type === 'materials' && previous.customerId === plan.customerId
+          && previous.status === 'done' && previous.documents?.length && !missingDocuments(previous).length,
+        '原计划已变更，请重新核对收件记录')
+        plan.previousPlanId = previous.id
+        check(!existingCollection(plans(),plan), '下月计划已存在，请在原计划详情中查看')
+      }
+      if (plan.type !== 'materials') delete plan.previousPlanId
       if (prev.due !== plan.due) plan.snooze = ''
       if (plan.status === 'active') authorize(plan, customer, data)
       checkUnique(plan)
@@ -192,8 +213,7 @@ export function createDesk(file, mailer, now = () => new Date()) {
       idle(plan.id)
       check(plan.type === 'materials' && plan.documents?.length, '该计划没有资料清单')
       check(Array.isArray(data.received) && data.received.every(name => plan.documents.includes(name)), '请核对资料清单')
-      plan.received = plan.documents.filter(name => data.received.includes(name))
-      if (!missingDocuments(plan).length) plan.status = 'done'
+      updateProgress(plan,data.received,day,!missingDocuments(plan).length)
       putPlan(plan)
       return { status:plan.status }
     }

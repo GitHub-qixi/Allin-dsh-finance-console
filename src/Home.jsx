@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { ArrowRight, ArrowUpRight, CalendarCheck2, ChevronLeft, ChevronRight, Clock3, FileCheck2, GraduationCap,
   Landmark, ListFilter, Plus, Repeat2, Search, SearchCheck, Sparkles, UserPlus, X } from 'lucide-react'
-import { addDays, daysUntil, isDue, scheduledNotice } from '../shared/followup.js'
+import { addDays, daysUntil, isDue, projectedReminder, scheduledNotice } from '../shared/followup.js'
 import { QUERIES } from '../shared/platforms.js'
-import { Btn, Empty, IconBtn, Mark, Section, byId, dueLabel, useDesk } from './ui.jsx'
+import { Btn, Empty, IconBtn, Mark, Rows, Section, byId, useDesk } from './ui.jsx'
+import { RemindMe } from './Reminders.jsx'
 import { Signal } from './Signal.jsx'
 
 const queryIcons = [SearchCheck,Landmark,FileCheck2,Repeat2]
@@ -32,10 +33,27 @@ function Calendar() {
   const { desk:{today,plans,customers,settings}, show, go, online } = useDesk()
   const [selected,select]=useState(today)
   const start=addDays(selected,-((new Date(selected).getUTCDay()+6)%7))
-  const jobs=plans.filter(p => p.status === 'active').map(p => ({ ...p, next:scheduledNotice(p,today,settings).day }))
-  const items=jobs.filter(p => p.next === selected || p.due === selected).sort((a,b) => a.due.localeCompare(b.due))
+  const clients = new Map(customers.map(c=>[c.id,c.name]))
+  const jobs=plans.filter(p => p.status === 'active').map(p => ({
+    ...p, pending:isDue(p,today), next:scheduledNotice(p,today,settings).day,
+  }))
+  // An item added after today's automatic run can still be handled manually today.
+  const reminder=(p,day)=>projectedReminder(p,p.next,day,settings.enabled) ||
+    (day===today && (p.pending || p.lastDay===day))
+  const onDay=(p,day)=>p.due===day || reminder(p,day)
+  const items=jobs.filter(p => onDay(p,selected))
+    .sort((a,b) => Number(b.pending)-Number(a.pending) || a.due.localeCompare(b.due))
+  const upcoming=jobs.reduce((best,p)=>p.next>today && (!best || p.next<best.next) ? p : best,null)
+  const schedule = p => (settings.enabled ? '下次提醒 ' : '手动提醒自 ') + p.next + ' · 到期 ' + p.due
+  const frequency = p => p.interval===1 ? '每天' : '每 '+p.interval+' 天'
+  function explanation(p) {
+    const due = p.due===selected
+    if (selected===p.lastDay) return (due ? '当日到期，' : '')+'今天已巡检，结果见通知记录'
+    if (!reminder(p,selected)) return '当日到期'
+    return (due ? '当日到期，' : '')+(settings.enabled ? '未完成时预计当天 '+settings.time+' 提醒' : '当天可手动提醒')
+  }
   const metrics=[
-    ['待提醒',jobs.filter(p => isDue(p,today)).length,'today','今日待提醒'],
+    ['待提醒',jobs.filter(p => p.pending).length,'today','今日待提醒'],
     ['已逾期',jobs.filter(p => p.due < today).length,'late','已逾期'],
     ['近30天续约',jobs.filter(p => p.type==='renewal' && p.due>=today && daysUntil(p.due,today)<=30).length,'renewal','未来 30 天续约'],
     ['客户数',customers.length,'customers','全部客户'],
@@ -63,19 +81,46 @@ function Calendar() {
     <div className="fc-week">
       {Array.from('一二三四五六日', (weekday,i) => {
         const day=addDays(start,i)
-        const marked=jobs.some(p => p.next===day || p.due===day)
+        const remind=jobs.some(p => reminder(p,day))
+        const due=jobs.some(p => p.due===day)
         return <button key={day} title={day} type="button" aria-pressed={selected===day}
           className={day===today ? 'fc-today':''} onClick={()=>select(day)}>
           <span><em className="fc-sr-only">星期</em>{weekday}</span><b>{Number(day.slice(8))}</b>
-          <em className="fc-sr-only">日，{day}{marked && '，有跟进事项'}</em>{marked && <i/>}
+          <em className="fc-sr-only">日，{day}{remind && '，提醒日'}{due && '，到期日'}</em>
+          <span className="fc-calendar-marks" aria-hidden="true">
+            {remind && <i/>}{due && <i className="fc-due-mark"/>}
+          </span>
         </button>
       })}
     </div>
+    {online && jobs.length>0 && <div className="fc-legend" aria-hidden="true">
+      <i/>提醒日<i className="fc-due-mark"/>到期日
+    </div>}
     {!online ? <Empty title="等待巡检服务连接" icon={Clock3}/> : items.length ?
-      <div className="fc-daylist">{items.map(p => <button key={p.id} onClick={() => show('planDetail', p)}>
-        <div className="fc-cut"><strong>{p.title}</strong><small>{byId(customers,p.customerId)?.name}</small></div>
-        <span className={p.due < today ? 'fc-negative' : ''}>{p.due===selected ? '当日到期' : dueLabel(p.due,today)}</span>
-      </button>)}</div>
+      <div className="fc-daylist"><Rows items={items} key={selected} batch={12}>{p =>
+        <div key={p.id} className="fc-event">
+          <button className="fc-event-open" onClick={()=>show('planDetail',p)}>
+            <strong>{clients.get(p.customerId)} · {p.title}</strong>
+            <span className={p.due<today ? 'fc-negative' : ''}>{schedule(p)}</span>
+          </button>
+          <div className="fc-line">
+            {selected===today && p.pending ? <>
+              <small className="fc-event-today">今天尚未提醒</small>
+              {p.target==='inbox' ? <RemindMe plan={p}/> :
+                <Btn kind="link" onClick={()=>go('plans','today')}>查看待提醒</Btn>}
+            </> : <small>{explanation(p)}</small>}
+          </div>
+        </div>
+      }</Rows></div>
+      : upcoming && selected===today ? <div className="fc-event">
+        <div className="fc-line"><small>今天暂无跟进事项</small>
+          <Btn kind="link" onClick={()=>select(upcoming.next)}>跳到下次提醒<ArrowRight size={14}/></Btn></div>
+        <button className="fc-event-open" onClick={()=>show('planDetail',upcoming)}>
+          <strong>{clients.get(upcoming.customerId)} · {upcoming.title}</strong>
+          <span>{schedule(upcoming)}</span>
+          {settings.enabled && <small>未完成时{frequency(upcoming)}提醒一次 · 北京时间 {settings.time}</small>}
+        </button>
+      </div>
       : <Empty icon={CalendarCheck2} title={(selected===today ? '今天' : selected.slice(5).replace('-',' 月 ')+' 日')+'暂无跟进事项'}
           info={customers.length ? '可添加续约、收票或回款提醒' : '先添加客户，再安排续约或资料催收'}/>}
     <Btn kind="soft" className="fc-schedule" icon={customers.length ? Plus : UserPlus}

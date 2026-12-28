@@ -173,12 +173,12 @@ function PlatformChoices({ entries, ids, setIds, max = 6, label = '选择平台'
   </>
 }
 
-export function CatalogEditor({ site, item, back }) {
+export function CatalogEditor({ site, item, back, proceed }) {
   const { data, hide, save, skills, toast } = useDesk()
   const [draft, update] = useState({ category:'其他', entryId:data.entries[0]?.id || '', extraEntryIds:[], readOnly:true, ...item,
     steps: (item.steps || []).join('\n') })
   const bind = key => ({ value: draft[key] || '', onChange: e => update({ ...draft, [key]: e.target.value }) })
-  function submit() {
+  function submit(mode) {
     const name = draft.name?.trim()
     const key = site ? 'entries' : 'apps'
     if (!name) throw new Error('请填写名称')
@@ -194,11 +194,16 @@ export function CatalogEditor({ site, item, back }) {
       if (!row.steps.length) throw new Error('请填写有效的流程步骤')
     }
     const list = draft.id ? data[key].map(x => x.id === row.id ? row : x) : [row, ...data[key]]
-    if (save({ ...data, [key]: list })) { hide(); toast('已保存' + name) }
+    if (save({ ...data, [key]: list })) {
+      if (mode==='continue' && proceed) proceed(row)
+      else hide()
+      toast('已保存' + name)
+    }
   }
   return <Modal title={(item.id ? '编辑' : '添加') + (site ? '平台' : '流程')} onSubmit={submit}
-    close={back} cancelLabel={back ? '返回任务' : '取消'}>
-    {back && <p className="fc-step-note">流程只保存平台与步骤。客户和所属期下次运行时填写，请检查步骤中是否含有私人信息。</p>}
+    close={back} cancelLabel={back ? '返回任务' : '取消'}
+    footer={proceed && <Btn type="submit" value="continue">保存并继续本次任务</Btn>}>
+    {back && <p className="fc-step-note">客户和所属期字段仅供本次使用，不写入通用流程。请检查名称、步骤和备注中是否有私人信息。保存后不会自动运行。</p>}
     <div className="fc-form">
       <Field label={site ? '平台名称' : '流程名称'} wide><input required maxLength="80" {...bind('name')}/></Field>
       {site ? <>
@@ -228,8 +233,8 @@ export function CatalogEditor({ site, item, back }) {
 export function RunDialog({ item }) {
   const { data, run } = useDesk()
   const sites = platformIds(item).map(id => byId(data.entries,id))
-  const [subject,setSubject] = useState('')
-  const [period,setPeriod] = useState('')
+  const [subject,setSubject] = useState(item.subject || '')
+  const [period,setPeriod] = useState(item.period || '')
   return <Modal title={item.name} submit="运行流程" onSubmit={mode => run(item,mode !== 'draft',subject,period)}
     footer={<Btn type="submit" value="draft">填入对话</Btn>}>
     <div className="fc-actions"><Badge>{item.readOnly ? '只读查询' : '协助操作'}</Badge>{item.skill}</div>
@@ -239,12 +244,13 @@ export function RunDialog({ item }) {
       <Field label="客户或账套（可选）"><input value={subject} onChange={e => setSubject(e.target.value)}/></Field>
       <Field label="所属期（可选）"><input type="month" value={period} onChange={e => setPeriod(e.target.value)}/></Field>
     </div>
-    <small>将新建 DSH 会话并打开侧栏。请在网站内登录。{item.readOnly ? '将要求助手只读取和整理资料。' : '提交和扣款前需核对确认。'}</small>
+    <small>将新建 DSH 会话并在侧栏打开 {sites.length} 个网站。「填入对话」只留草稿，不会发送。「运行流程」会发送给助手。
+      {item.readOnly ? '只读取和整理资料。' : '提交和扣款前需核对确认。'}</small>
   </Modal>
 }
 
 export function TaskDialog({ item }) {
-  const { data, launch, save } = useDesk()
+  const { data, launch, save, show } = useDesk()
   const initial = item.query || []
   const [preset,setPreset] = useState(item.query)
   const sitesFor = (group,entries=data.entries) => group.map(id => entries.find(s => s.siteId === id && s.url)?.id).filter(Boolean)
@@ -258,9 +264,10 @@ export function TaskDialog({ item }) {
   const [suggestion, suggest] = useState(item.task && item.query || null)
   const [readOnly, setMode] = useState(true)
   const [subject, setSubject] = useState(item.subject || '')
-  const [period, setPeriod] = useState('')
+  const [period, setPeriod] = useState(item.period || '')
   const [saving, setSaving] = useState(null)
-  if (saving) return <CatalogEditor item={saving} back={()=>setSaving(null)}/>
+  if (saving) return <CatalogEditor item={saving} back={()=>setSaving(null)}
+    proceed={row=>show('run',{ ...row,subject,period })}/>
   function dispatch(mode) {
     const sites = ids.map(id => byId(data.entries,id)).filter(Boolean)
     if (sites.length !== ids.length) throw new Error('平台列表有更新，请重新打开任务')
@@ -278,7 +285,7 @@ export function TaskDialog({ item }) {
     footer={<><Btn type="submit" value="draft">填入对话</Btn><Btn type="submit" value="save">保存为流程</Btn></>}>
     <div className="fc-line">
       <Filters options={{ read:'只读查询', operate:'协助操作' }} value={readOnly?'read':'operate'} set={v => setMode(v==='read')}/>
-      <span className="fc-muted">将新建 DSH 会话</span>
+      <span className="fc-muted">将新建 DSH 会话{ids.length>0 && '，在侧栏打开 '+ids.length+' 个网站'}</span>
     </div>
     {!item.skill && <div className="fc-actions">{QUERIES.map(q => <Btn key={q[0]} onClick={() => {
       if (task.trim() && !QUERIES.some(row => row[2] === task)) suggest(q)

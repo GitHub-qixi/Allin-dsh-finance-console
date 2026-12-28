@@ -161,14 +161,23 @@ body[data-ds-dark-theme] .fc-ask form,.fc[data-dark] .fc-ask form { border-color
 .fc-week button.fc-today { color:var(--accent) }
 .fc-week button[aria-pressed="true"] { color:white; background:var(--solid); box-shadow:0 4px 8px #00756122 }
 .fc-week button[aria-pressed="true"] span { color:white }
-.fc-week i { position:absolute; bottom:4px; width:4px; height:4px; border-radius:50%; background:currentColor }
+.fc-calendar-marks { display:flex; gap:4px; position:absolute; bottom:4px }
+.fc-legend { display:flex; gap:6px; align-items:center; justify-content:center; color:var(--muted); font-size:12px }
+.fc-legend i+i { margin-left:12px }
+.fc-calendar-marks i,.fc-legend i { width:5px; height:5px; border-radius:50%; background:var(--accent) }
+.fc-calendar .fc-due-mark { border-radius:1px; transform:rotate(45deg); background:var(--warn) }
+.fc-week button[aria-pressed=true] i { background:white }
 .fc-calendar .fc-empty { flex:1; padding:11px 0 }
 .fc-calendar .fc-empty svg { color:var(--accent); padding:10px; width:47px; height:47px; background:var(--soft); border-radius:14px; margin-bottom:2px }
 .fc-schedule { width:100%; margin-top:auto }
 .fc-daylist { max-height:200px; overflow:auto }
-.fc-daylist button { display:flex; width:100%; align-items:center; gap:8px; padding:10px 5px; border-bottom:1px solid var(--line); font-size:13px }
-.fc-daylist button:hover { color:var(--accent); background:var(--hover) }
-.fc-daylist button > span { font-size:12px }
+.fc-event { padding:8px 11px; background:var(--quiet); border-radius:10px; overflow-wrap:anywhere }
+.fc-event + .fc-event { margin-top:7px }
+.fc .fc-event-open { display:grid; gap:5px; width:100%; padding:6px 0; font-size:13px }
+.fc .fc-event-open:hover strong { color:var(--accent); text-decoration:underline }
+.fc-event-open span { color:var(--accent); font-size:12px }
+.fc-event .fc-event-today { color:var(--warn) }
+.fc-event .fc-btn { padding:3px; font-size:12px; min-height:28px }
 .fc-onboard { padding:15px 13px 15px 19px; background:var(--surface); border:1px solid var(--line); border-radius:14px; font-size:13px; color:var(--ink); gap:8px }
 .fc-onboard > svg { color:var(--accent) }
 .fc-onboard .fc-main { flex:1; min-width:0 }
@@ -194,6 +203,12 @@ body[data-ds-dark-theme] .fc-ask form,.fc[data-dark] .fc-ask form { border-color
 .fc-secondary { font-size:13px; max-width:320px }
 .fc-notice-cell { font-size:13px; flex:1 1 180px; max-width:285px }
 .fc-notice-cell small { margin-top:4px; color:var(--accent) }
+.fc-notice-cell .fc-pending { color:var(--warn) }
+.fc-main .fc-missing { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.fc-due-now { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap }
+.fc-due-now .fc-btn { min-height:27px; padding:2px; font-size:12px }
+.fc-copy-note { display:grid; grid-template-columns:minmax(0,1fr); gap:8px }
+.fc .fc-copy-note textarea { width:100%; background:var(--quiet); line-height:1.65; user-select:text; resize:vertical }
 .fc-schedule-note { background:var(--soft); color:var(--ink); padding:13px 15px; border-radius:10px; font-size:13px }
 .fc-schedule-note strong { color:var(--accent); display:block; margin-bottom:4px }
 .fc .fc-detail-link > span { text-align:left; flex:1; min-width:0 }
@@ -218,8 +233,11 @@ body[data-ds-dark-theme] .fc-ask form,.fc[data-dark] .fc-ask form { border-color
 .fc .fc-skill-links button:hover,.fc .fc-detail-link:hover { color:var(--accent); background:var(--hover) }
 .fc .fc-warning, .fc-guide-tip { color:var(--warn); background:color-mix(in srgb,var(--warn) 9%, var(--surface)); padding:11px 15px; border-radius:8px; font-size:13px }
 .fc .fc-guide-tip { color:var(--muted); background:var(--quiet) }
-.fc-toast { position:absolute; z-index:2; left:50%; transform:translateX(-50%); bottom:24px; width:max-content; max-width:94%; background:#122f34; box-shadow:0 8px 26px #0e214637; color:#fff; font-size:13px; border-radius:10px; padding:9px 13px; display:flex; align-items:center; gap:10px }
-.fc-toast .fc-icon { color:white }
+/* A dedicated row leaves the scroll pane and its buttons fully accessible. */
+.fc-toast { flex:none; display:flex; align-items:center; justify-content:center; gap:10px; max-height:25%; overflow:auto;
+  padding:6px 12px; border-top:1px solid var(--boundary); background:var(--soft); color:var(--ink); font-size:13px }
+.fc-toast span { min-width:0; overflow-wrap:anywhere }
+.fc-toast > svg,.fc-toast .fc-icon { color:var(--accent) }
 .fc-modal-status { padding:10px 22px; color:var(--accent); background:var(--soft); font-size:13px }
 .fc-bell { position:relative }
 .fc-bell i { position:absolute; top:-4px; right:-3px; background:#dc394e; color:white; font:600 10px/16px "Segoe UI",sans-serif; min-width:16px; border-radius:10px; text-align:center }

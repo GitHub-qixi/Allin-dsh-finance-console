@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CalendarPlus, ChevronRight, Edit3, MessageSquarePlus, Plus, Search, Trash2, UserPlus, Users } from 'lucide-react'
-import { CHANNELS, TYPES, STATUS } from '../shared/followup.js'
+import { CHANNELS, TYPES, STATUS, monthLabel } from '../shared/followup.js'
 import { Badge, Btn, DateField, Empty, Field, Filters, Head, IconBtn, Mark, Modal, Rows, SearchBox, Select, byId, matches, timeLabel, useDesk } from './ui.jsx'
 import { QUERIES } from '../shared/platforms.js'
 import { api } from './bridge.jsx'
@@ -106,13 +106,14 @@ export function CustomerDetail({ item: initial }) {
     <div className="fc-actions">
       <Btn icon={Edit3} onClick={() => show('customer',item)}>编辑</Btn>
       <Btn icon={Search} onClick={() => show('task', { subject: item.name, query:QUERIES[0] })}>信用核查</Btn>
+      <Btn icon={Search} onClick={() => show('task', { subject:item.name, query:QUERIES[2] })}>票账核对</Btn>
       <Btn disabled={!!plans.length} title={plans.length ? '需先删除关联计划' : ''} icon={Trash2} onClick={remove}>删除客户</Btn>
     </div>
     <hr/><div className="fc-line"><strong>跟进计划（{plans.length}）</strong>
       <Btn kind="soft" icon={Plus} onClick={() => show('plan',{ customerId:item.id })}>新建跟进</Btn></div>
     {plans.map(p => <button key={p.id} className="fc-detail-link" onClick={() => show('planDetail',p)}>
       <span>{p.title === TYPES[p.type] ? p.title : TYPES[p.type] + ' · ' + p.title}</span>
-      <small>{p.due}　{STATUS[p.status]}</small><ChevronRight size={15}/>
+      <small>{p.materialMonth && '所属期 '+monthLabel(p.materialMonth)+' · '}{p.due} 到期　{STATUS[p.status]}</small><ChevronRight size={15}/>
     </button>)}
     <hr/><Contacts customer={item} key={item.id}/>
   </Modal>
@@ -163,6 +164,7 @@ function Contacts({ customer }) {
 
 export function ContactEditor({item}) {
   const { desk, command, toast, show } = useDesk()
+  const previousPlan = byId(desk.plans,item.returnPlanId)
   const [channel,setChannel] = useState('phone')
   const [detail, setDetail] = useState('')
   const [nextVisit,setNextVisit] = useState('')
@@ -170,7 +172,7 @@ export function ContactEditor({item}) {
     await command('addContact',{ id:item.id,rev:item.rev,channel,detail,nextVisit })
     toast(nextVisit ? '已记录沟通并安排工作台回访' : '沟通已记录')
     show('customerDetail',item)
-  }} close={() => show('customerDetail',item)}>
+  }} close={() => previousPlan ? show('planDetail',previousPlan) : show('customerDetail',item)}>
     <strong>{item.name}</strong>
     <div className="fc-form">
       <Field label="沟通方式"><Select values={CHANNELS} value={channel} onChange={e => setChannel(e.target.value)}/></Field>

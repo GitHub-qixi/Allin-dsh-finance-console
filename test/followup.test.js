@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createDesk } from '../host/followup.js'
-import { clock, validDay, nextAnniversary, nextDay, daysUntil, isDue, inspectionPreview, scheduledNotice } from '../shared/followup.js'
+import { clock, validDay, nextAnniversary, nextDay, daysUntil, isDue, inspectionPreview, scheduledNotice,
+  collectionText, existingCollection, nextCollection, projectedReminder, statedMonth } from '../shared/followup.js'
 
 const customer = { name:'测试公司', email:'client@example.invalid', ownerEmail:'owner@example.invalid',
   contact:'测试客户', owner:'财务负责人', note:'私密备注' }
@@ -225,6 +226,94 @@ test('资料清单按收件进度只催缺项，全部收齐停止发送', async
   advance('2027-02-01T03:00:00Z')
   await desk.tick()
   assert.equal(outbox.length,1)
+})
+
+test('微信催收只列出缺件，区分所属月与截止日，修正收件后重新计算收齐日期', async t => {
+  const { desk, task, advance, client } = await setup(t)
+  const data = { ...task(), type:'materials', materialMonth:'2026-11', documents:['发票','银行回单'],
+    title:'2026年12月内部跟进', message:'内部交接' }
+  await assert.rejects(desk.command('savePlan',{...data,materialMonth:'2026-13'}),/所属月/)
+  await desk.command('savePlan',data)
+  await desk.command('received',{...task(),received:['银行回单']})
+  const text=collectionText(task(),client())
+  assert.match(text,/测试公司.*2026年11月.*2027-01-07[\s\S]*发票/)
+  assert.doesNotMatch(text,/银行回单|内部|私密|负责人|@/)
+  assert.match(collectionText({...task(),materialMonth:''},client()),/2026年12月/)
+  assert.equal(collectionText({...task(),status:'paused'},client()),'')
+  await desk.command('received',{...task(),received:task().documents})
+  assert.equal(task().receivedDay,'2026-12-31')
+  assert.equal(collectionText(task(),client()),'')
+  advance('2027-01-05T03:00:00Z')
+  await desk.command('savePlan',{...task(),receivedDay:'2027-01-02'})
+  assert.equal(task().receivedDay,'2026-12-31')
+  await desk.command('received',{...task(),received:[]})
+  assert.equal(task().receivedDay,undefined)
+  assert.equal(task().status,'done')
+  await desk.command('received',{...task(),received:task().documents})
+  assert.equal(task().receivedDay,'2027-01-05')
+})
+
+test('日历按未完成时的间隔推算，考虑暂停、延期、停用自动巡检及逾期转交',()=>{
+  const p={...plan,status:'active',due:'2027-01-31',interval:2}
+  const first='2027-01-28'
+  const days=['2027-01-27','2027-01-28','2027-01-29','2027-01-30','2027-01-31','2027-02-01','2027-02-02']
+  const shown=(overrides={},enabled=true)=>days.filter(d=>projectedReminder({...p,...overrides},first,d,enabled))
+  assert.deepEqual(shown(),['2027-01-28','2027-01-30','2027-02-01'])
+  assert.deepEqual(shown({interval:1}),days.slice(1))
+  assert.deepEqual(shown({status:'paused'}),[])
+  assert.deepEqual(shown({status:'done'}),[])
+  assert.deepEqual(shown({},false),[first])
+  assert.deepEqual(shown({target:'handoff',interval:3}),['2027-01-28','2027-01-31','2027-02-01'])
+  assert.deepEqual(shown({target:'handoff',interval:7}),['2027-01-28','2027-02-01'])
+})
+
+test('下月催收识别跨年、闰月末和跨期做账，绝不复制投递授权、收件或上期状态',()=>{
+  const plan={ type:'materials',id:'old',title:'11月资料',customerId:'company',target:'customer',
+    materialMonth:'2026-11',due:'2026-12-31',lead:3,interval:1,documents:['回单'],received:['回单'],
+    status:'done',message:'旧话术',confirmed:true,lastDay:'2026-12-28',receivedDay:'2026-12-29' }
+  assert.deepEqual(nextCollection(plan),{type:'materials',customerId:'company',previousPlanId:'old',materialMonth:'2026-12',
+    title:'2026年12月资料催收',due:'2027-01-31',lead:3,interval:1,documents:['回单'],target:'inbox'})
+  for(const [due,next] of [['2027-01-31','2027-02-28'],['2028-01-31','2028-02-29'],
+    ['2028-02-29','2028-03-31'],['2027-02-12','2027-03-12'],['2027-04-30','2027-05-31']]){
+    assert.equal(nextCollection({...plan,due}).due,next)
+  }
+  assert.equal(nextCollection({...plan,materialMonth:''}).materialMonth,'')
+  assert.equal(nextCollection({...plan,due:'9998-12-31'}),null)
+  assert.equal(statedMonth({...plan,materialMonth:'',title:'2026年1月资料'}),'2026-01')
+  assert.equal(statedMonth({...plan,materialMonth:'',title:'0000年1月资料'}),'')
+  assert.equal(statedMonth({...plan,materialMonth:'',title:'12月资料'}),'')
+})
+
+test('跨月草稿只关联同一客户的收齐计划，修改日期后仍可找到，两个窗口不能重复安排',async t=>{
+  const { desk,task }=await setup(t)
+  await desk.command('savePlan',{...task(),type:'materials',documents:['回单'],materialMonth:'2026-12'})
+  const parentId=task().id
+  const draft=nextCollection(task())
+  await assert.rejects(desk.command('savePlan',draft),/原计划已变更/)
+  await desk.command('received',{...task(),received:['回单']})
+  const other=await desk.command('saveCustomer',{name:'另一家企业'})
+  await assert.rejects(desk.command('savePlan',{...draft,customerId:other.id}),/原计划已变更/)
+  await desk.command('savePlan',{...draft,due:'2027-02-09',title:'一月银行回单'})
+  assert.equal(task().previousPlanId,parentId)
+  assert.equal(existingCollection(desk.snapshot().plans,draft)?.id,task().id)
+  await assert.rejects(desk.command('savePlan',draft),/下月计划已存在/)
+  await desk.command('received',{...task(),received:['回单']})
+  await assert.rejects(desk.command('savePlan',draft),/下月计划已存在/)
+  await desk.command('deletePlan',task())
+  await desk.command('savePlan',draft)
+  assert.equal(task().previousPlanId,parentId)
+  assert.equal(task().status,'active')
+  assert.deepEqual(task().received,[])
+})
+
+test('兼容手动建立的同名下月计划，避免串联同名客户、其他月份或别的清单',()=>{
+  const next=nextCollection({...plan,type:'materials',customerId:'c1',id:'p1',materialMonth:'2026-12',documents:['回单']})
+  const manual={...next,previousPlanId:undefined,id:'manual'}
+  const others=[{...manual,customerId:'c2'},{...manual,materialMonth:'2027-02'},{...manual,title:'其他清单'},
+    {...manual,due:'2027-01-12'},{...manual,previousPlanId:'another'}]
+  assert.equal(existingCollection(others,next),undefined)
+  assert.equal(existingCollection([...others,manual],next),manual)
+  assert.equal(existingCollection([manual,{...next,id:'linked'}],next).id,'linked')
 })
 
 test('手动巡检只发预览过的计划，跳过其他窗口修改或新增的通知，跨日须重新预览', async t => {

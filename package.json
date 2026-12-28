@@ -1,6 +1,6 @@
 {
   "name": "dsh-finance-console",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": false,
   "description": "DSH 财税工作台，支持多平台联查、技能与流程、客户管理和定时催单续约。",
   "type": "module",

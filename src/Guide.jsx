@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Command } from 'cmdk'
 import { ArrowRight, Bot, ChevronRight, Compass, Globe, Monitor, Play, Search, Sparkles, ArrowUp, ArrowDown, CornerDownLeft, UserPlus, Settings2, History, CalendarPlus } from 'lucide-react'
 import { Btn, Mark, Modal, useDesk } from './ui.jsx'
-import { TYPES, STATUS } from '../shared/followup.js'
+import { TYPES, STATUS, monthLabel } from '../shared/followup.js'
 import { matchingSite } from './store.js'
 
 const steps = [
@@ -10,8 +10,8 @@ const steps = [
     hint:'网站禁止嵌入时，可用平台行的外部打开图标，或在浏览器标签中选择系统浏览器。', action:'选择平台' },
   { title:'让助手核对资料', icon:Sparkles, text:'在跨平台联查中选择网站和任务，填写业务主体与所属期。首次使用可以先选「只读查询」和「填入对话」，检查指令后再发送。',
     hint:'实际操作网页需要当前会话可用的浏览器工具。需要登录、扫码或确认申报时，请本人完成。', action:'试试联查' },
-  { title:'安排催单和续约', icon:Bot, text:'添加客户后选择「保存并跟进」。设置日期、提醒频率和收件人，核对预览后保存。DSH 运行时每天会检查计划。',
-    hint:'首次建议选「仅工作台」。对外发信需在巡检设置中查看邮件配置说明，完成跟进后及时停止提醒。', action:'添加客户' },
+  { title:'安排催单和续约', icon:Bot, text:'添加客户后选择「保存并跟进」。设置日期、提醒频率和通知对象。首次建议选「仅工作台」，到提醒日点「现在提醒我」只处理这一项。',
+    hint:'DSH 运行时每天会巡检。资料催收可逐项登记收件，查看缺件话术。收齐后可安排下月，核对本期票账。', action:'添加客户' },
 ]
 export function Guide() {
   const { go, show, save, data, hide } = useDesk()
@@ -73,7 +73,9 @@ export function Finder({ start }) {
       ['客户', desk.customers.map(c => [c.name, () => show('customerDetail',c), Search, [c.owner,c.contact,c.service].join(' '), c.owner])],
       ['跟进', desk.plans.map(p => {
         const client = clients.get(p.customerId) || ''
-        return [p.title, () => show('planDetail',p), Bot, [client,TYPES[p.type],STATUS[p.status],p.due].join(' '), client]
+        const period=monthLabel(p.materialMonth)
+        return [p.title, () => show('planDetail',p), Bot, [client,TYPES[p.type],STATUS[p.status],p.due,p.materialMonth,period].join(' '),
+          [client,period].filter(Boolean).join(' · ')]
       })],
     ],
   ]

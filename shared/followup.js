@@ -11,6 +11,60 @@ export function missingDocuments(plan) {
   return (plan.documents || []).filter(name => !plan.received?.includes(name))
 }
 
+// A deadline in January can be for December's books. Never infer the period from it.
+export function statedMonth(plan) {
+  if (plan.materialMonth) return plan.materialMonth
+  const match = plan.title?.match(/(?:^|\D)(\d{4})年(0?[1-9]|1[0-2])月/)
+  const period = match && match[1] + '-' + match[2].padStart(2,'0')
+  return period && validDay(period+'-01') ? period : ''
+}
+export const monthLabel = value => value ? value.slice(0,4) + '年' + Number(value.slice(5)) + '月' : ''
+
+// Never include the free-form instruction, staff details or internal notes.
+export function collectionText(plan, customer) {
+  const missing = missingDocuments(plan)
+  if (!customer || plan.status !== 'active' || !missing.length) return ''
+  const period = monthLabel(statedMonth(plan))
+  return [
+    '您好！' + customer.name + '的' + period + '资料约定于 ' + plan.due + ' 提交。',
+    '目前还缺以下 ' + missing.length + ' 项资料，麻烦您补充一下。',
+    ...missing.map((name, i) => (i + 1) + '. ' + name),
+    '如果已经发过，请告诉我，我再核对一下。谢谢！',
+  ].join('\n')
+}
+
+// Preserve month-end agreements across February, including leap years.
+function followingMonth(day) {
+  const [year,month,d] = day.split('-').map(Number)
+  const last = new Date(Date.UTC(year,month,0)).getUTCDate()
+  const nextLast = new Date(Date.UTC(year,month+1,0)).getUTCDate()
+  return new Date(Date.UTC(year,month,d===last ? nextLast : Math.min(d,nextLast))).toISOString().slice(0,10)
+}
+
+// A fresh, unsigned draft. No delivery authorization, prior receipts or custom text.
+export function nextCollection(plan) {
+  const due = followingMonth(plan.due)
+  const period = statedMonth(plan)
+  const materialMonth = period ? followingMonth(period+'-01').slice(0,7) : ''
+  if (!validDay(due) || (materialMonth && !validDay(materialMonth+'-01'))) return null
+  return {
+    type:'materials', customerId:plan.customerId, previousPlanId:plan.id, due, materialMonth,
+    title:monthLabel(materialMonth)+'资料催收', lead:plan.lead, interval:plan.interval,
+    documents:[...plan.documents], target:'inbox',
+  }
+}
+
+// Prefer an explicit link, including when the user changes the next deadline.
+// Older or manually created plans must match the full default draft.
+export function existingCollection(plans, draft) {
+  if (!draft) return
+  const candidates = plans.filter(p => p.type==='materials' && p.customerId===draft.customerId
+    && p.id!==draft.previousPlanId)
+  return candidates.find(p => draft.previousPlanId && p.previousPlanId===draft.previousPlanId)
+    || candidates.find(p => !p.previousPlanId && p.due===draft.due && p.title===draft.title
+      && statedMonth(p)===draft.materialMonth)
+}
+
 export function clock(now = new Date()) {
   const iso = new Date(now.getTime() + 8 * 3600000).toISOString()
   return { day: iso.slice(0, 10), time: iso.slice(11, 16) }
@@ -53,6 +107,15 @@ export function scheduledNotice(plan, today, settings) {
   const day = [first,nextDay(plan)].sort().at(-1)
   const target = plan.target === 'handoff' ? (day > plan.due ? 'owner' : 'customer') : plan.target
   return { day, target }
+}
+
+// Calendar projection only. Sending always uses the latest actual inspection.
+export function projectedReminder(plan, first, day, enabled) {
+  if (plan.status!=='active' || day<first) return false
+  if (!enabled) return day===first
+  const start = plan.target==='handoff' && first<=plan.due && day>plan.due
+    ? addDays(plan.due,1) : first
+  return daysUntil(day,start) % plan.interval === 0
 }
 
 // Bind a one-off inspection to the records actually previewed in the dialog.
