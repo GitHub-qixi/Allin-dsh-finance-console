@@ -1,25 +1,37 @@
 import { useEffect, useState } from 'react'
 import { CalendarPlus, ChevronRight, Edit3, MessageSquarePlus, Plus, Search, Trash2, UserPlus, Users } from 'lucide-react'
 import { CHANNELS, TYPES, STATUS } from '../shared/followup.js'
-import { Badge, Btn, DateField, Empty, Field, Head, IconBtn, Mark, Modal, SearchBox, Select, byId, matches, timeLabel, useDesk } from './ui.jsx'
+import { Badge, Btn, DateField, Empty, Field, Filters, Head, IconBtn, Mark, Modal, Rows, SearchBox, Select, byId, matches, timeLabel, useDesk } from './ui.jsx'
 import { QUERIES } from '../shared/platforms.js'
 import { api } from './bridge.jsx'
 
 export function Customers() {
-  const { show, desk: { customers, plans }, go, query, setQuery } = useDesk()
-  const visible = customers.filter(c => matches(query, c.name, c.contact, c.email, c.owner, c.ownerEmail, c.service, c.note))
+  const { show, desk: { customers, plans }, go, query, setQuery, filter, setFilter } = useDesk()
+  const activeByCustomer = new Map()
+  for (const plan of plans) if (plan.status === 'active') {
+    const list = activeByCustomer.get(plan.customerId) || []
+    list.push(plan)
+    activeByCustomer.set(plan.customerId,list)
+  }
+  const visible = customers.filter(c => {
+    if (filter==='active' && !activeByCustomer.has(c.id)) return false
+    if (filter==='idle' && activeByCustomer.has(c.id)) return false
+    if (filter==='stopped' && !c.stopMail) return false
+    return matches(query, c.name, c.contact, c.email, c.owner, c.ownerEmail, c.service, c.note)
+  })
   return <>
     <Head title="客户管理" info="维护企业联系人、服务项目与负责人，按客户安排持续跟进。">
       <Btn icon={CalendarPlus} onClick={() => go('plans')}>跟进计划</Btn>
       <Btn icon={UserPlus} kind="primary" onClick={() => show('customer')}>新增客户</Btn>
     </Head>
     <div className="fc-toolbar">
+      <Filters options={{all:'全部客户',active:'跟进中',idle:'暂无跟进',stopped:'停发邮件'}} value={filter} set={setFilter} label="客户筛选"/>
       <SearchBox value={query} onChange={setQuery} placeholder="搜索客户、负责人、服务"/>
       <span className="fc-muted">共 {visible.length} 位客户</span>
     </div>
     <div className="fc-list">
-      {visible.map(c => {
-        const active = plans.filter(p => p.customerId === c.id && p.status === 'active').sort((a,b) => a.due.localeCompare(b.due))
+      <Rows items={visible} key={filter+'|'+query}>{c => {
+        const active = (activeByCustomer.get(c.id) || []).sort((a,b) => a.due.localeCompare(b.due))
         return <div className="fc-row" key={c.id}>
           <Mark tone="company"/><div className="fc-main"><button className="fc-title-btn" onClick={() => show('customerDetail',c)}>{c.name}</button>
             <small>{c.service || '未填写服务项目'}　{c.contact}</small>
@@ -32,16 +44,16 @@ export function Customers() {
             <Btn kind="link" onClick={() => show('customerDetail', c)}>详情</Btn>
             <IconBtn label={'编辑' + c.name} icon={Edit3} onClick={() => show('customer',c)}/></div>
         </div>
-      })}
+      }}</Rows>
       {!customers.length ? <Empty icon={Users} title="添加第一位客户"
         info="登记服务信息后，就能安排续约、收票和回款提醒。">
         <Btn icon={Plus} onClick={() => show('customer')}>新增客户</Btn>
-      </Empty> : !visible.length && <Empty/>}
+      </Empty> : !visible.length && <Empty><Btn onClick={()=>go('customers')}>清除筛选</Btn></Empty>}
     </div>
   </>
 }
 
-export function CustomerEditor({ item }) {
+export function CustomerEditor({ item, back }) {
   const { command, hide, show, toast, desk } = useDesk()
   const [draft, update] = useState({ ...item })
   const bind = key => ({ value: draft[key] || '', onChange:e => update({ ...draft,[key]:e.target.value }) })
@@ -49,11 +61,14 @@ export function CustomerEditor({ item }) {
   async function submit(mode) {
     const result = await command('saveCustomer', draft)
     toast(result.paused ? '已保存，已暂停 ' + result.paused + ' 个相关邮件计划' : '客户资料已保存')
-    if (mode === 'plan') show('plan', { customerId:result.id, due:item.due || desk.today })
+    if (back) back()
+    else if (mode === 'plan' || item.followup) show('plan', { customerId:result.id, due:item.due || desk.today, followup:item.followup })
     else hide()
   }
-  return <Modal title={item.id ? '编辑客户' : '新增客户'} onSubmit={submit}
-    footer={<Btn type="submit" value="plan" icon={CalendarPlus}>保存并跟进</Btn>}>
+  return <Modal title={item.id ? '编辑客户' : '新增客户'} onSubmit={submit} submit={item.followup ? '保存并继续' : '保存'}
+    cancelLabel={back ? '返回跟进' : '取消'} close={back}
+    footer={!back && !item.followup && <Btn type="submit" value="plan" icon={CalendarPlus}>保存并跟进</Btn>}>
+    {item.followup && <p className="fc-step-note">第 1 / 2 步　先填写客户名称，下一步设置跟进日期和通知方式。</p>}
     <div className="fc-form">
       <Field label="客户名称" wide><input required maxLength="100" placeholder="企业全称或客户姓名" {...bind('name')}/></Field>
       <Field label="服务项目"><input maxLength="80" placeholder="如代理记账、工商年报" {...bind('service')}/></Field>

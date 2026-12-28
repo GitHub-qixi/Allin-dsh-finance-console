@@ -49,7 +49,7 @@ function currentWorkspace(ctx) {
 export function createLauncher(ctx) {
   let pending, expiry, opening = false, disposed = false
   function clear() { clearTimeout(expiry); pending = undefined }
-  async function launch({ sites = [], prompt = '', send = false, browser = false }) {
+  async function launch({ sites = [], prompt = '', send = false, browser = false, onOpened, onSubmitted }) {
     if (opening) throw new Error('正在打开会话')
     if (sites.some(site => !safeUrl(site.url))) throw new Error('请先编辑平台，补全不含登录信息的 HTTP(S) 网址')
     const sessions = ctx.get('sessions')
@@ -61,7 +61,7 @@ export function createLauncher(ctx) {
       const modern = sessions?.create && ctx.uiWorkspace.openSession
       const id = modern ? await sessions.create({ workspaceId }) : undefined
       if (disposed) return
-      pending = { id, sites, prompt, send, browser, opened: false, initialized: !modern }
+      pending = { id, sites, prompt, send, browser, onOpened, onSubmitted, opened: false, initialized: !modern }
       expiry = setTimeout(clear, 15000)
       if (modern) ctx.uiWorkspace.openSession(id)
       else ctx.uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists: 'append' })
@@ -90,8 +90,11 @@ export function createLauncher(ctx) {
             ctx.sidebarRight.openTab('browser', site ? { params: { url: safeUrl(site.url) }, revealIfOpened: false } : {})
           }
         } catch {
-          setNotice('未能打开侧栏浏览器，请使用 DSH 右上角的浏览器入口。')
+          job.send = false
+          job.onOpened = undefined
+          setNotice('未能打开侧栏浏览器，请使用 DSH 右上角的浏览器入口。' + (job.prompt ? '任务未发送，请检查草稿。' : ''))
         }
+        job.onOpened?.()
       }
       if (!job.prompt) { clear(); return }
       if (!inputActions || (phase && phase !== 'plain')) return
@@ -113,7 +116,8 @@ export function createLauncher(ctx) {
       const timer = setTimeout(() => {
         if (pending !== job || (ctx.sidebarRight.mounted && mounted() !== sessionId)) return
         clear()
-        try { inputActions.submit() } catch { setNotice('指令已填入，请检查后手动发送。') }
+        try { inputActions.submit() } catch { setNotice('指令已填入，请检查后手动发送。'); return }
+        job.onSubmitted?.()
       }, 120)
       return () => clearTimeout(timer)
     }, [draft, attachments, phase, sessionId, inputActions])

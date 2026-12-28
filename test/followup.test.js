@@ -4,11 +4,22 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createDesk } from '../host/followup.js'
-import { clock, validDay, nextAnniversary, nextDay, daysUntil, isDue, inspectionPreview } from '../shared/followup.js'
+import { clock, validDay, nextAnniversary, nextDay, daysUntil, isDue, inspectionPreview, scheduledNotice } from '../shared/followup.js'
 
 const customer = { name:'测试公司', email:'client@example.invalid', ownerEmail:'owner@example.invalid',
   contact:'测试客户', owner:'财务负责人', note:'私密备注' }
 const plan = { type:'renewal', title:'服务续约', due:'2027-01-07', lead:7, interval:3, target:'inbox' }
+
+test('下次通知同时考虑当天自动巡检、人工巡检、停用、跨年、逾期转交及延期', () => {
+  const today = '2026-12-31'
+  const auto = { enabled:true,lastAuto:today }
+  const renewal = { ...plan,due:today,target:'handoff',status:'active' }
+  assert.deepEqual(scheduledNotice(renewal,today,auto),{day:'2027-01-01',target:'owner'})
+  assert.equal(isDue(renewal,today),true,'仍可手动处理')
+  assert.deepEqual(scheduledNotice(renewal,today,{...auto,enabled:false}),{day:today,target:'customer'})
+  assert.deepEqual(scheduledNotice({...renewal,snooze:'2027-01-08'},today,auto),{day:'2027-01-08',target:'owner'})
+  assert.deepEqual(scheduledNotice({...plan,lastDay:today},today,auto),{day:'2027-01-03',target:'inbox'})
+})
 
 async function setup(t, { target='inbox', send, file=':memory:', mail=true } = {}) {
   let time = new Date('2026-12-31T00:59:00Z')

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { BookOpen, Check, ChevronRight, CloudDownload, Download, Edit3, FileCode2, Globe,
-  ListChecks, Play, Plus, RefreshCw, Sparkles, Star, Trash2, Upload } from 'lucide-react'
+  CircleHelp, Ellipsis, ListChecks, Play, Plus, RefreshCw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react'
 import { safeUrl, stepsFrom } from '../shared/sites.js'
 import { instruction } from './bridge.jsx'
-import { CATEGORIES, QUERIES } from '../shared/platforms.js'
+import { CATEGORIES, PLATFORMS, QUERIES } from '../shared/platforms.js'
 import { exportCatalog, importCatalog, matchingSite, merge, platformIds, uid } from './store.js'
-import { Badge, Btn, Empty, External, Field, Filters, Head, IconBtn, Mark, Modal, SearchBox,
+import { ActionMenu, Badge, Btn, Empty, External, Field, Filters, Head, IconBtn, Mark, Modal, SearchBox,
   Select, byId, domain, matches, timeLabel, useDesk } from './ui.jsx'
 
 function rowControls(item, site, { data, show, save, toast }) {
@@ -18,10 +18,12 @@ function rowControls(item, site, { data, show, save, toast }) {
       action: () => save({ ...data, [key]: data[key].filter(x => x.id !== item.id) }, '已删除'),
     })
   }
-  return <>
-    <IconBtn label={'编辑' + item.name} icon={Edit3} onClick={() => show(kind, item)}/>
-    <IconBtn label={'删除' + item.name} icon={Trash2} onClick={remove}/>
-  </>
+  const title=site ? '平台' : '流程'
+  return <ActionMenu label={title+'操作'} trigger={<Btn kind="icon" aria-label={'更多操作，'+item.name} icon={Ellipsis} size={19}/>}
+    items={[
+      {title:'编辑'+title, icon:Edit3, run:()=>show(kind,item)},
+      {title:'删除'+title, icon:Trash2, run:remove, danger:true},
+    ]}/>
 }
 
 export function Platforms() {
@@ -44,7 +46,10 @@ export function Platforms() {
         value={filter} onChange={e => setFilter(e.target.value)}/>
       <SearchBox value={query} onChange={setQuery} placeholder="搜索平台、域名、备注"/>
       <span className="fc-muted">{items.length} 个平台</span>
-      <Btn kind="link" onClick={() => show('backup')}>导入与导出</Btn>
+      <div className="fc-actions">
+        <Btn kind="link" icon={CircleHelp} onClick={()=>show('access')}>访问帮助</Btn>
+        <Btn kind="link" onClick={() => show('backup')}>导入与导出</Btn>
+      </div>
     </div>
     <div className="fc-list">
       {items.map(s => <div key={s.id} className="fc-row">
@@ -54,14 +59,31 @@ export function Platforms() {
         <div className="fc-secondary"><span>{s.note || '—'}</span>
           {s.lastOpenedAt > 0 && <small>上次打开 {timeLabel(s.lastOpenedAt)}</small>}</div>
         <div className="fc-actions">
-          <Btn kind="soft" icon={Globe} onClick={() => openSite(s)}>打开</Btn>
-          <Btn kind="link" onClick={() => show('task', { site: s })}>交给助手</Btn>
+          {s.url ? <Btn kind="soft" icon={Globe} onClick={() => openSite(s)}>打开</Btn> :
+            <Btn kind="soft" icon={Edit3} onClick={()=>show('site',s)}>补全网址</Btn>}
+          {s.url && <Btn kind="link" onClick={() => show('task', { site: s })}>交给助手</Btn>}
           <External site={s}/>{rowControls(s, true, desk)}
         </div>
       </div>)}
       {!items.length && <Empty><Btn onClick={() => show('site')}>添加平台</Btn></Empty>}
     </div>
   </>
+}
+
+export function AccessHelp() {
+  const {data,openSite}=useDesk()
+  const tax = data.entries.find(s=>s.siteId==='chinatax' && s.url===PLATFORMS.find(p=>p.siteId==='chinatax').url)
+  return <Modal title="访问帮助">
+    <div className="fc-access-help">
+      <strong>侧栏显示空白或提示访问受限</strong>
+      <p>点平台行的右上箭头，在外部浏览器打开。核对域名后，在原网站完成登录、扫码或验证码。遇到证书警告请停止访问。</p>
+      <strong>办个人税还是企业税</strong>
+      <p>自然人电子税务局用于个税等业务。企业申报请从国家税务总局官网选择所属地区的电子税务局。网址失效时，用平台行的「更多操作」编辑入口。</p>
+      {tax && <Btn kind="soft" icon={Globe} onClick={()=>openSite(tax)}>打开国家税务总局官网</Btn>}
+      <strong>企业网银要求证书或专用客户端</strong>
+      <p>部分银行入口会先进入公司业务页，请选择企业网银，按银行要求使用证书或官方客户端。不要把网银密码或验证码填入助手对话。</p>
+    </div>
+  </Modal>
 }
 
 export function Apps() {
@@ -82,10 +104,12 @@ export function Apps() {
     <div className="fc-list">
       {items.map(a => <div key={a.id} className="fc-row">
         <Mark site={byId(data.entries, a.entryId)}/>
-        <div className="fc-main"><strong>{a.name}</strong><small title={names(a)}>{names(a)}　{a.note}</small></div>
-        <Btn kind="link" icon={ListChecks} onClick={() => show('run', a)}>{a.steps.length} 步</Btn>
-        <span className="fc-muted fc-optional">{a.lastRunAt ? timeLabel(a.lastRunAt) : '未发起'}</span>
+        <div className="fc-main"><button className="fc-title-btn" onClick={()=>show('run',a)}>{a.name}</button>
+          <small title={names(a)}>{names(a)}　{a.note}</small></div>
+        <Badge tone={a.readOnly ? 'ok' : 'action'}>{a.readOnly ? '只读查询' : '协助操作'}</Badge>
+        {a.lastRunAt>0 && <span className="fc-muted fc-optional">上次 {timeLabel(a.lastRunAt)}</span>}
         <div className="fc-actions">
+          <Btn className="fc-view-steps" kind="link" icon={ListChecks} onClick={() => show('run', a)}>{a.steps.length} 步</Btn>
           <Btn kind="soft" icon={Play} onClick={() => show('run', a)}>运行</Btn>
           <Btn kind="link" onClick={() => desk.run(a, false)}>填入对话</Btn>{rowControls(a, false, desk)}
         </div>
@@ -125,15 +149,23 @@ export function Skills() {
 
 function PlatformChoices({ entries, ids, setIds, max = 6, label = '选择平台' }) {
   const [query, setQuery] = useState('')
-  const choices = entries.filter(s => matches(query,s.name,s.url))
+  const choices = entries.filter(s => matches(query,s.name,s.url,s.category,s.note))
+  const remove = id => setIds(ids.filter(x => x!==id))
   return <>
     <div className="fc-line"><strong>{label}（{ids.length}/{max}）</strong>
       <SearchBox placeholder="查找平台" value={query} onChange={setQuery}/></div>
+    {ids.length>0 && <div className="fc-selected" aria-label="已选平台" role="group">
+      {ids.map(id => {
+        const name = byId(entries,id)?.name || '已移除的平台'
+        return <button key={id} type="button" aria-label={'移除'+name} onClick={()=>remove(id)}>{name}<X size={13}/></button>
+      })}
+      {ids.length>=max && <small>已达上限，移除后可更换</small>}
+    </div>}
     <div className="fc-choices">
       {choices.map(s =>
         <button type="button" key={s.id} aria-pressed={ids.includes(s.id)} title={s.url}
           disabled={(!s.url || ids.length >= max) && !ids.includes(s.id)}
-          onClick={() => setIds(ids.includes(s.id) ? ids.filter(x => x!==s.id) : [...ids,s.id])}>
+          onClick={() => ids.includes(s.id) ? remove(s.id) : setIds([...ids,s.id])}>
           {ids.includes(s.id) ? <Check size={15}/> : <Globe size={15}/>} {s.name}
         </button>)}
       {!choices.length && <small>没有匹配的平台</small>}
@@ -141,7 +173,7 @@ function PlatformChoices({ entries, ids, setIds, max = 6, label = '选择平台'
   </>
 }
 
-export function CatalogEditor({ site, item }) {
+export function CatalogEditor({ site, item, back }) {
   const { data, hide, save, skills, toast } = useDesk()
   const [draft, update] = useState({ category:'其他', entryId:data.entries[0]?.id || '', extraEntryIds:[], readOnly:true, ...item,
     steps: (item.steps || []).join('\n') })
@@ -164,7 +196,9 @@ export function CatalogEditor({ site, item }) {
     const list = draft.id ? data[key].map(x => x.id === row.id ? row : x) : [row, ...data[key]]
     if (save({ ...data, [key]: list })) { hide(); toast('已保存' + name) }
   }
-  return <Modal title={(item.id ? '编辑' : '添加') + (site ? '平台' : '流程')} onSubmit={submit}>
+  return <Modal title={(item.id ? '编辑' : '添加') + (site ? '平台' : '流程')} onSubmit={submit}
+    close={back} cancelLabel={back ? '返回任务' : '取消'}>
+    {back && <p className="fc-step-note">流程只保存平台与步骤。客户和所属期下次运行时填写，请检查步骤中是否含有私人信息。</p>}
     <div className="fc-form">
       <Field label={site ? '平台名称' : '流程名称'} wide><input required maxLength="80" {...bind('name')}/></Field>
       {site ? <>
@@ -210,21 +244,30 @@ export function RunDialog({ item }) {
 }
 
 export function TaskDialog({ item }) {
-  const { data, launch, show } = useDesk()
+  const { data, launch, save } = useDesk()
   const initial = item.query || []
-  const sitesFor = group => group.map(id => data.entries.find(s => s.siteId === id)?.id).filter(Boolean)
+  const [preset,setPreset] = useState(item.query)
+  const sitesFor = (group,entries=data.entries) => group.map(id => entries.find(s => s.siteId === id && s.url)?.id).filter(Boolean)
+  const missing = PLATFORMS.filter(p => preset?.[1].includes(p.siteId) && !data.entries.some(s => s.siteId===p.siteId && s.url))
+  function restoreSites() {
+    const entries = data.entries.concat(missing.map(s=>({ ...s,id:uid(),favorite:false })))
+    if (save({ ...data,entries })) setIds(sitesFor(preset[1],entries))
+  }
   const [ids, setIds] = useState(item.site ? [item.site.id] : sitesFor(initial[1] || []))
-  const [task, setTask] = useState(initial[2] || '')
+  const [task, setTask] = useState(item.task || initial[2] || '')
+  const [suggestion, suggest] = useState(item.task && item.query || null)
   const [readOnly, setMode] = useState(true)
   const [subject, setSubject] = useState(item.subject || '')
   const [period, setPeriod] = useState('')
+  const [saving, setSaving] = useState(null)
+  if (saving) return <CatalogEditor item={saving} back={()=>setSaving(null)}/>
   function dispatch(mode) {
     const sites = ids.map(id => byId(data.entries,id)).filter(Boolean)
     if (sites.length !== ids.length) throw new Error('平台列表有更新，请重新打开任务')
     if (!sites.length && (!item.skill || mode === 'save')) throw new Error('请至少选择一个平台')
     if (!task.trim()) throw new Error('请填写任务')
     if (mode === 'save') {
-      show('app',{ entryId:ids[0], extraEntryIds:ids.slice(1), skill:item.skill || '', readOnly,
+      setSaving({ entryId:ids[0], extraEntryIds:ids.slice(1), skill:item.skill || '', readOnly,
         name:QUERIES.find(q => q[2] === task)?.[0] || '', steps:task.split('\n') })
       return
     }
@@ -238,16 +281,28 @@ export function TaskDialog({ item }) {
       <span className="fc-muted">将新建 DSH 会话</span>
     </div>
     {!item.skill && <div className="fc-actions">{QUERIES.map(q => <Btn key={q[0]} onClick={() => {
-      setTask(q[2]); setIds(sitesFor(q[1])); setMode(true)
+      if (task.trim() && !QUERIES.some(row => row[2] === task)) suggest(q)
+      else { setTask(q[2]); suggest(null) }
+      setPreset(q)
+      setIds(sitesFor(q[1]))
+      setMode(true)
     }}>{q[0]}</Btn>)}</div>}
-    <PlatformChoices entries={data.entries} ids={ids} setIds={setIds}/>
+    {suggestion && <div role="status" className="fc-step-note fc-line">
+      <span>已选择「{suggestion[0]}」的平台，保留了你写的任务。</span>
+      <Btn onClick={()=>{ setTask(suggestion[2]); suggest(null) }}>使用模板内容</Btn>
+    </div>}
+    {missing.length>0 && <div role="status" className="fc-warning fc-line">
+      <span>模板缺少可用的{missing.map(s=>s.name).join('、')}。请恢复或手动选择其他平台。</span>
+      {!missing.some(p=>data.entries.some(s=>p.siteId===s.siteId)) && <Btn onClick={restoreSites}>恢复缺少的平台</Btn>}
+    </div>}
+    <Field label="任务内容"><textarea value={task} onChange={e => setTask(e.target.value)} required rows="3"
+      placeholder="输入要核对的事项和需要的结果格式，请勿填写登录凭据。"/></Field>
+    <PlatformChoices entries={data.entries} ids={ids} setIds={next=>{ setIds(next); setPreset(null); suggest(null) }}/>
     <div className="fc-form">
       <Field label="客户或业务主体（可选）"><input value={subject} onChange={e => setSubject(e.target.value)}/></Field>
       <Field label="所属期（可选）"><input type="month" value={period} onChange={e => setPeriod(e.target.value)}/></Field>
-      <Field label="任务内容" wide><textarea value={task} onChange={e => setTask(e.target.value)} required rows="4"
-        placeholder="输入要核对的事项和需要的结果格式，请勿填写登录凭据。"/></Field>
     </div>
-    <small>{readOnly ? '仅读取和整理资料。' : '要求助手在提交、支付或对外发送前先向你确认。'}任务内容会发送给当前 DSH 模型，平台操作需启用浏览器工具。</small>
+    <small>{readOnly ? '仅读取和整理资料。' : '要求助手在提交、支付或对外发送前先向你确认。'}「填入对话」保留为草稿，「发送给助手」会把任务交给当前 DSH 模型。平台操作需启用浏览器工具。</small>
   </Modal>
 }
 

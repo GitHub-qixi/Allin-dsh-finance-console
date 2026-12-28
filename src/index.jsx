@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
+import * as Tabs from '@radix-ui/react-tabs'
+import * as Tooltip from '@radix-ui/react-tooltip'
 import {
   Bell, BellRing, Blocks, CircleHelp, Globe, LayoutDashboard, MessageSquarePlus,
-  PanelRightOpen, Search, Users, Workflow, X,
+  PanelRightOpen, Search, Users, Workflow, X, Plus, ChevronDown, UserPlus, CalendarPlus,
+  Sparkles, SquarePlus, Clock3, Info,
 } from 'lucide-react'
 import { clock } from '../shared/followup.js'
 import { api, createLauncher, instruction } from './bridge.jsx'
 import { KEY, merge, platformIds, readLocal, saveLocal } from './store.js'
-import { Btn, Confirm, Desk, IconBtn, byId } from './ui.jsx'
+import { ActionMenu, Btn, Confirm, Desk, IconBtn, byId, useDesk } from './ui.jsx'
 import { Home } from './Home.jsx'
-import { Apps, Backup, CatalogEditor, Platforms, RunDialog, Skills, TaskDialog } from './Workflows.jsx'
+import { AccessHelp, Apps, Backup, CatalogEditor, Platforms, RunDialog, Skills, TaskDialog } from './Workflows.jsx'
 import { ContactEditor, CustomerDetail, CustomerEditor, Customers } from './Customers.jsx'
 import { Authorize, Inspect, PlanDetail, PlanEditor, Received, Reminders, Settings, SnoozeDialog, StatusDialog } from './Reminders.jsx'
 import { Finder, Guide, How } from './Guide.jsx'
@@ -22,7 +25,7 @@ const tabs = {
 }
 const modals = {
   guide: Guide, how: How, search: Finder, start: Finder, task: TaskDialog,
-  site: CatalogEditor, app: CatalogEditor, run: RunDialog, backup: Backup,
+  site: CatalogEditor, app: CatalogEditor, run: RunDialog, backup: Backup, access: AccessHelp,
   customer: CustomerEditor, customerDetail: CustomerDetail, contact: ContactEditor, plan: PlanEditor, planDetail: PlanDetail,
   settings: Settings, inspect: Inspect, snooze: SnoozeDialog, status: StatusDialog, authorize: Authorize, received: Received,
 }
@@ -31,11 +34,26 @@ const toText = error => error instanceof TypeError ? '无法连接 DSH 财税服
 
 function Logo() {
   return <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-    <path d="M18 1 34 10 34 26 18 35 2 26 2 10Z" fill="#215bfd"/>
-    <path d="M2 10 18 19 34 10 18 1Z" fill="#4a8bff"/><path d="M18 19 34 10V26L18 35Z" fill="#1640c5"/>
-    <path d="m9 14 9-5 9 5-9 5z" fill="#d8f9ff"/>
-    <path d="m9 20 9 5 9-5" stroke="#63f6fc" strokeWidth="3" strokeLinejoin="round"/>
+    <rect x="1" y="1" width="34" height="34" rx="10" fill="#007b69"/>
+    <path d="M8 10.4 18.1 6 28 10.4 17.8 15z" fill="#9bffda"/>
+    <path d="M8 15v4.4l9.8 4.4L28 19.2v-4.4l-10.2 4.6z" fill="#fff"/>
+    <path d="m8 23.4 9.8 4.4 10.2-4.6" stroke="white" strokeWidth="2.5" strokeLinejoin="round"/>
   </svg>
+}
+
+function CreateMenu() {
+  const { show } = useDesk()
+  return <ActionMenu trigger={<Btn className="fc-create" aria-label="新建" kind="primary" icon={Plus}>
+    <span>新建</span><ChevronDown size={14}/></Btn>} label="新建项目" items={[
+    {title:'新建对话',icon:MessageSquarePlus,run:() => show('start')},
+    {title:'跨平台任务',icon:Sparkles,run:() => show('task')},
+    {group:'客户服务'},
+    {title:'新增客户',icon:UserPlus,run:() => show('customer')},
+    {title:'新建跟进',icon:CalendarPlus,run:() => show('plan')},
+    {group:'工作台'},
+    {title:'添加平台',icon:Globe,run:() => show('site')},
+    {title:'新建流程',icon:SquarePlus,run:() => show('app')},
+  ]}/>
 }
 
 function Console({ bridge }) {
@@ -62,13 +80,22 @@ function Console({ bridge }) {
   const [busy,setBusy] = useState(false)
   const revision = useRef(0)
   const page = useRef()
+  const portal = useRef(null)
   const timer = useRef()
   const busyRef = useRef(false)
   const blockedRef = useRef(!!initial.blocked)
 
   function toast(text) { setMessage(text); clearTimeout(timer.current); timer.current=setTimeout(() => setMessage(''), 5000) }
   function hide() { setModal(null) }
-  function show(type, item = {}) { setModal({ type, item }) }
+  function show(type, item = {}) {
+    setMessage('')
+    if (type === 'plan' && !desk.customers.length && !item.customerId) {
+      setModal({ type:'customer',item:{ ...item,followup:true } })
+    } else setModal({ type, item })
+  }
+  useEffect(() => {
+    portal.current?.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({ block:'nearest',inline:'nearest' })
+  },[tab])
   function go(name, category = 'all') {
     setTab(name); setFilter(category); setQuery(''); hide()
     if (page.current) page.current.scrollTop = 0
@@ -161,14 +188,23 @@ function Console({ bridge }) {
   async function launch(options) {
     if (busyRef.current) return
     busyRef.current = true; setBusy(true)
+    const ids = options.sites?.map(s => s.id) || []
+    // The composer may appear after the workbench has unmounted. Record only
+    // events it actually reports, using the most recent local catalog.
+    function record(kind) {
+      if (blockedRef.current) return
+      try {
+        const {data,blocked} = readLocal(window.localStorage)
+        if (blocked) return
+        const stamp = Date.now()
+        if (kind==='opened') save({ ...data,entries:data.entries.map(e => ids.includes(e.id) ? { ...e,lastOpenedAt:stamp } : e) })
+        else save({ ...data,apps:data.apps.map(a => a.id===options.app ? { ...a,lastRunAt:stamp } : a) })
+      } catch { /* History is optional when local storage is unavailable. */ }
+    }
     try {
-      await bridge.launch(options)
-      const snapshot = current.current
-      const ids = options.sites?.map(s => s.id) || []
-      const stamp = Date.now()
-      if (ids.length) save({ ...snapshot,
-        entries:snapshot.entries.map(e => ids.includes(e.id) ? { ...e, lastOpenedAt:stamp } : e),
-        apps:snapshot.apps.map(a => options.send && a.id === options.app ? { ...a,lastRunAt:stamp } : a),
+      await bridge.launch({ ...options,
+        onOpened:ids.length ? () => record('opened') : undefined,
+        onSubmitted:options.app ? () => record('submitted') : undefined,
       })
       hide()
     } catch (error) { toast(toText(error)) }
@@ -185,41 +221,57 @@ function Console({ bridge }) {
 
   const Page = tabs[tab][2]
   const Dialog = modals[modal?.type]
-  const value = { data,save,desk,online,go,show,hide,toast,message,command,skills,skillError,sync,query,setQuery,filter,setFilter,launch,openSite,run }
+  const value = { portal,data,save,desk,online,go,show,hide,toast,message,command,skills,skillError,sync,query,setQuery,filter,setFilter,launch,openSite,run }
   return <Desk.Provider value={value}>
-    <div className="fc" lang="zh-CN" aria-busy={busy}>
+    <Tooltip.Provider delayDuration={380} skipDelayDuration={70}>
+    <Tabs.Root className="fc" ref={portal} lang="zh-CN" aria-busy={busy} value={tab} onValueChange={key => go(key)}>
       <div className="fc-bar">
         <header className="fc-header">
           <div className="fc-brand"><Logo/><strong>财税工作台</strong></div>
+          <Btn className="fc-find" icon={Search} aria-keyshortcuts="Control+K Meta+K" onClick={() => show('search')}>
+            <i className="fc-sr-only">全局搜索</i>
+            <span>搜索平台、客户、流程</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
+          </Btn>
           <div className="fc-actions">
-            <Btn className="fc-find" icon={Search} aria-label="全局搜索" onClick={() => show('search')}><span>搜索</span><kbd>Ctrl K</kbd></Btn>
-            <IconBtn label="新手指引" icon={CircleHelp} size={19} onClick={() => show('guide')}/>
+            {data.guided ? <IconBtn label="新手指引" className="fc-help" icon={CircleHelp} size={19} onClick={() => show('guide')}/> :
+              <Btn kind="link" aria-label="新手指引" className="fc-help" icon={CircleHelp} size={18} onClick={() => show('guide')}><span>新手指引</span></Btn>}
             <IconBtn label={'通知记录，' + unread + ' 条未读'} icon={Bell} size={18} className="fc-bell" onClick={() => go('plans','history')}>
               {unread > 0 && <i>{unread > 99 ? '99+' : unread}</i>}
             </IconBtn>
-            <Btn className="fc-new" icon={MessageSquarePlus} aria-label="新建对话" title="新建对话" onClick={() => show('start')}><span>新建对话</span></Btn>
-            <Btn kind="primary" icon={PanelRightOpen} aria-label="打开 DSH 侧栏浏览器" title="打开 DSH 侧栏浏览器"
+            <span className="fc-divider"/>
+            <Btn className="fc-browser" icon={PanelRightOpen} aria-label="打开 DSH 侧栏浏览器" title="打开 DSH 侧栏浏览器"
               disabled={busy} onClick={() => launch({ browser:true })}><span>侧栏浏览器</span></Btn>
+            <CreateMenu/>
           </div>
         </header>
-        <nav className="fc-nav" aria-label="财税工作台">
-          {Object.entries(tabs).map(([key,[title,Icon]]) =>
-            <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}>
-              <Icon size={16}/>{title}</button>)}
-        </nav>
+        <div className="fc-navline">
+          <Tabs.List className="fc-nav" aria-label="财税工作台">
+            {Object.entries(tabs).map(([key,[title,Icon]]) =>
+              <Tabs.Trigger key={key} value={key} onClick={() => {if (key===tab) go(key)}}>
+                <Icon size={16} aria-hidden="true"/>{title}
+              </Tabs.Trigger>)}
+          </Tabs.List>
+          <button className="fc-patrol" type="button" onClick={() => show('settings')} title="打开自动巡检设置">
+            <Clock3 size={14}/>{!online ? '未连接' : desk.running ? '正在巡检' :
+              desk.settings.enabled ? '每日 ' + desk.settings.time + ' 巡检' : '巡检已暂停'}
+          </button>
+        </div>
       </div>
       <div className="fc-scroll" ref={page}>
         <main className="fc-body">
           {blocked && <p className="fc-warning">浏览器数据无法读写，已停止保存和迁移。请检查本地存储权限及剩余空间，原数据未被覆盖。</p>}
           {issue && <div className="fc-warning fc-line"><span>{issue}</span><Btn onClick={refresh}>重新连接</Btn></div>}
-          <Page/>
+          {Object.keys(tabs).map(key => <Tabs.Content className="fc-content" key={key} value={key}>
+            {tab === key && <Page/>}
+          </Tabs.Content>)}
         </main>
         {modal?.type === 'confirm' ? <Confirm {...modal.item}/> : Dialog &&
           <Dialog key={modal.type} item={modal.item} site={modal.type==='site'} start={modal.type==='start'}/>}
       </div>
-      {message && !modal && <div role="status" className="fc-toast">{message}
+      {message && !modal && <div role="status" className="fc-toast"><Info size={17}/><span>{message}</span>
         <IconBtn label="关闭通知" icon={X} onClick={() => setMessage('')}/></div>}
-    </div>
+    </Tabs.Root>
+    </Tooltip.Provider>
   </Desk.Provider>
 }
 

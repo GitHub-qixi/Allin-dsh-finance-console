@@ -1,6 +1,9 @@
 import { useState } from 'react'
-import { ArrowRight, Bot, ChevronRight, Compass, Globe, Monitor, Play, Search, Sparkles } from 'lucide-react'
-import { Btn, Empty, Mark, Modal, SearchBox, matches, useDesk } from './ui.jsx'
+import { Command } from 'cmdk'
+import { ArrowRight, Bot, ChevronRight, Compass, Globe, Monitor, Play, Search, Sparkles, ArrowUp, ArrowDown, CornerDownLeft, UserPlus, Settings2, History, CalendarPlus } from 'lucide-react'
+import { Btn, Mark, Modal, useDesk } from './ui.jsx'
+import { TYPES, STATUS } from '../shared/followup.js'
+import { matchingSite } from './store.js'
 
 const steps = [
   { title:'打开第一个平台', icon:Globe, text:'先在 DSH 左栏添加或选择工作区。点「侧栏浏览器」打开空白页，或从平台中心直接进入网站。请在原网站完成登录，工作台不会保存账号或密码。',
@@ -46,33 +49,69 @@ export function How() {
 }
 
 export function Finder({ start }) {
-  const { data, desk, skills, show, openSite, launch } = useDesk()
-  const [q,set] = useState('')
+  const { data, desk, skills, show, openSite, launch, go } = useDesk()
+  const [query,setQuery] = useState('')
+  const [selected,select] = useState('')
+  const [limit,setLimit] = useState(24)
+  const clients=new Map(desk.customers.map(c=>[c.id,c.name]))
   const groups = [
     ['快捷操作', [
-      ['跨平台任务', () => show('task'), Sparkles],
-      ['空白对话', () => launch({}), Monitor],
-      ['侧栏浏览器', () => launch({browser:true}), Globe],
+      ['跨平台任务', () => show('task'), Sparkles, '联查 对账 查资料'],
+      ['空白对话', () => launch({}), Monitor, '新建对话'],
+      ['侧栏浏览器', () => launch({browser:true}), Globe, '打开网页'],
+      ...start ? [] : [
+        ['新增客户', () => show('customer'), UserPlus, '建档'],
+        ['新建跟进', () => show('plan'), CalendarPlus, '催单 催收 续约 回访'],
+        ['巡检设置', () => show('settings'), Settings2, '邮箱 自动通知 发信'],
+        ['通知记录', () => go('plans','history'), History, '历史 催单'],
+      ],
     ]],
-    ['平台', data.entries.map(s => [s.name, () => openSite(s), Globe, s.url])],
-    ['自动化', data.apps.map(a => [a.name, () => show('run',a), Play, a.note])],
-    ['技能', skills.map(s => [s.name, () => show('task',{skill:s.name}), Compass, s.description])],
+    ['平台', data.entries.map(s => [s.name, () => openSite(s), Globe, s.url + ' ' + s.note, '打开网站'])],
+    ['自动化', data.apps.map(a => [a.name, () => show('run',a), Play, a.note + ' ' + a.steps.join(' '), '查看流程'])],
+    ['技能', skills.map(s => [s.name, () => show('task',{skill:s.name,site:matchingSite(data.entries,s.site)}), Compass, s.description])],
     ...start ? [] : [
-      ['客户', desk.customers.map(c => [c.name, () => show('customerDetail',c), Search,c.owner])],
-      ['跟进', desk.plans.map(p => [p.title, () => show('planDetail',p), Bot])],
+      ['客户', desk.customers.map(c => [c.name, () => show('customerDetail',c), Search, [c.owner,c.contact,c.service].join(' '), c.owner])],
+      ['跟进', desk.plans.map(p => {
+        const client = clients.get(p.customerId) || ''
+        return [p.title, () => show('planDetail',p), Bot, [client,TYPES[p.type],STATUS[p.status],p.due].join(' '), client]
+      })],
     ],
   ]
-  const filtered = groups.map(([name,items]) => [name, items.filter(([title,,,info]) => matches(q,title,info))])
-  const first = filtered.find(([,items]) => items.length)?.[1][0]
+  // Sort the groups as well as their contents. A record whose title matches
+  // takes precedence over a shortcut matching only through a synonym.
+  const q=query.trim().toLowerCase()
+  const parts=q.split(/\s+/)
+  const results=groups.map(([name,items])=>{
+    const rows=items.map(([title,click,Icon,info,hint],i)=>{
+      const text=[title,info,name].join(' ').toLowerCase()
+      const label=title.toLowerCase()
+      const score=!q ? 1 : label===q ? 5 : label.startsWith(q) ? 4 : label.includes(q) ? 3 :
+        parts.every(part=>text.includes(part)) ? (name==='快捷操作' ? 1 : 2) : 0
+      return {id:name+'-'+i,title,click,Icon,hint,score}
+    }).filter(item=>item.score).sort((a,b)=>b.score-a.score)
+    return {name,rows}
+  }).filter(g=>g.rows.length).sort((a,b)=>b.rows[0].score-a.rows[0].score)
+  const remaining=results.reduce((sum,g)=>sum+Math.max(0,g.rows.length-limit),0)
+  const active=results.some(g=>g.rows.slice(0,limit).some(r=>r.id===selected)) ? selected : results[0]?.rows[0].id || ''
   return <Modal title={start ? '新建对话' : '全局搜索'}>
-    <SearchBox value={q} onChange={set} placeholder={start ? '选择平台、流程或技能' : '搜索平台、流程、技能、客户和跟进'}
-      autoFocus onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && first) { e.preventDefault(); first[1]() } }}/>
-    <div className="fc-results">
-      {filtered.map(([name,items]) => items.length > 0 && <div key={name}><small>{name}</small>
-        {items.slice(0,q ? 30 : 5).map(([title,click,Icon],i) =>
-          <button type="button" key={i} onClick={click}><Icon size={16}/>{title}<ChevronRight size={15}/></button>)}
-      </div>)}
-      {!first && <Empty/>}
-    </div>
+    <Command label="搜索工作台" loop className="fc-command" shouldFilter={false} value={active} onValueChange={select}>
+      <div className="fc-search"><Search size={17}/>
+        <Command.Input value={query} onValueChange={value=>{setQuery(value); select(''); setLimit(24)}}
+          placeholder={start ? '选择平台、流程或技能' : '搜索操作、平台、流程、技能或客户'}/>
+      </div>
+      <Command.List className="fc-results">
+        <Command.Empty>没有匹配的内容，请换个名称试试。</Command.Empty>
+        {results.map(({name,rows}) => <Command.Group key={name} heading={name}>
+          {rows.slice(0,limit).map(({id,title,click,Icon,hint}) =>
+            <Command.Item key={id} value={id} onSelect={click}>
+              <Icon size={16}/><span>{title}</span>{hint && <small>{hint}</small>}<ChevronRight size={15}/>
+            </Command.Item>)}
+        </Command.Group>)}
+      </Command.List>
+      {remaining>0 && <Btn kind="link" onKeyDown={e=>e.stopPropagation()} onClick={()=>setLimit(limit+48)}>
+        显示更多结果（还有 {remaining} 条）
+      </Btn>}
+      <div className="fc-keys"><ArrowUp size={13}/><ArrowDown size={13}/>选择<CornerDownLeft size={14}/>打开 <kbd>Esc</kbd>关闭</div>
+    </Command>
   </Modal>
 }

@@ -46,6 +46,15 @@ export function isDue(plan, today) {
   return plan.status === 'active' && nextDay(plan) <= today
 }
 
+// A manual inspection can still include a new plan after today's automatic one.
+// The scheduled date must instead reflect the next available daily inspection.
+export function scheduledNotice(plan, today, settings) {
+  const first = settings.enabled && settings.lastAuto >= today ? addDays(today,1) : today
+  const day = [first,nextDay(plan)].sort().at(-1)
+  const target = plan.target === 'handoff' ? (day > plan.due ? 'owner' : 'customer') : plan.target
+  return { day, target }
+}
+
 // Bind a one-off inspection to the records actually previewed in the dialog.
 export function inspectionPreview({ plans, customers, today }) {
   const revisions = new Map(customers.map(c => [c.id, c.rev]))

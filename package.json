@@ -1,6 +1,6 @@
 {
   "name": "dsh-finance-console",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": false,
   "description": "DSH 财税工作台，支持多平台联查、技能与流程、客户管理和定时催单续约。",
   "type": "module",
@@ -17,6 +17,7 @@
     "shared/",
     "skills/",
     "client.js",
+    "THIRD-PARTY-NOTICES.txt",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -27,6 +28,11 @@
     "check": "node scripts/build.mjs --check && node --check index.js",
     "test": "node --test test/*.test.js",
     "test:ui": "node test/browser.mjs",
+    "test:usability": "node test/usability.mjs",
+    "test:features": "node --test test/features.mjs",
+    "test:a11y": "node test/accessibility.mjs",
+    "test:volume": "node test/volume.mjs",
+    "test:browsers": "node scripts/test-browsers.mjs",
     "test:smtp": "node test/smtp.mjs",
     "test:dsh": "node test/dsh.mjs",
     "prepack": "npm run check"
@@ -35,6 +41,14 @@
     "nodemailer": "^11.4.1"
   },
   "devDependencies": {
+    "@radix-ui/react-collapsible": "^1.2.8",
+    "@radix-ui/react-dropdown-menu": "^2.3.3",
+    "@radix-ui/react-switch": "^1.4.8",
+    "@radix-ui/react-tabs": "^1.2.8",
+    "@radix-ui/react-toggle-group": "^1.2.8",
+    "@radix-ui/react-tooltip": "^1.5.3",
+    "axe-core": "^4.14.1",
+    "cmdk": "^1.1.1",
     "esbuild": "^0.28.2",
     "lucide-react": "^0.577.0",
     "playwright": "^1.61.1",

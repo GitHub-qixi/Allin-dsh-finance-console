@@ -5,22 +5,27 @@ import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join, resolve, sep } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright'
 import { KEY } from '../src/store.js'
 import { addDays, clock } from '../shared/followup.js'
+import { createDesk } from '../host/followup.js'
 
 const { version, name } = JSON.parse(readFileSync('package.json','utf8'))
 const tarball = resolve('dist', name+'-'+version+'.tgz')
 assert.ok(existsSync(tarball),'请先运行 npm pack --pack-destination dist')
 assert.ok(process.env.DSH_BIN,'请设置 DSH_BIN，指向 @deepseek-ai/dsh/lib/bin.js')
 const bin = realpathSync(process.env.DSH_BIN)
-const results = resolve('test-results')
+const background = process.argv.includes('--background')
+const results = resolve('test-results',background ? 'background' : '.')
 mkdirSync(results, {recursive:true})
 const temp = realpathSync(mkdtempSync(join(results,'dsh-')))
 const options = {
   cwd: temp, windowsHide:true,
   env: { ...process.env, DSH_HOME:join(temp,'home'), DSH_AGENTS_HOME:join(temp,'agents'), NO_COLOR:'1' },
 }
+const dbFile = join(options.env.DSH_HOME,'finance-console','finance.sqlite')
 for (const name of Object.keys(options.env)) {
   if (/^(FINANCE_SMTP_|DEEPSEEK_|DSH_)/i.test(name) && !['DSH_HOME','DSH_AGENTS_HOME'].includes(name)) delete options.env[name]
 }
@@ -52,8 +57,17 @@ try {
   cli('plugin','--profile','web','add',tarball)
   const installed = realpathSync(join(temp,'home','profiles','web','node_modules',name))
   assert.ok(installed.startsWith(temp+sep))
-  for(const file of ['client.js','index.js','host/followup.js','skills/zhangwuyou/SKILL.md']) {
+  for(const file of ['client.js','index.js','host/followup.js','shared/platforms.js','skills/zhangwuyou/SKILL.md',
+    'skills/finance-reconcile/SKILL.md','THIRD-PARTY-NOTICES.txt']) {
     assert.deepEqual(readFileSync(join(installed,file)),readFileSync(file),'installed '+file)
+  }
+  if (background) {
+    // Do not let the host consume today's automatic run on startup.
+    mkdirSync(join(options.env.DSH_HOME,'finance-console'),{recursive:true})
+    const seed=createDesk(dbFile,{configured:false})
+    try {
+      await seed.command('settings',{rev:0,enabled:false,time:'00:00'})
+    } finally { await seed.close() }
   }
   host = spawn(process.execPath,[bin,'web','--host','127.0.0.1','--no-open','--port','0'],options)
   const login = await boot(host)
@@ -73,7 +87,7 @@ try {
   })
   page.setDefaultTimeout(10000)
   const fc=page.locator('.fc')
-  const click=name=>fc.getByRole('button',{name,exact:true}).first().click()
+  const click=name=>['button','tab','radio'].map(role=>fc.getByRole(role,{name,exact:true})).reduce((a,b)=>a.or(b)).first().click()
   const shot=name=>page.screenshot({path:join(results,'dsh-'+name+'.png'),animations:'disabled'})
   await page.goto(login)
   await fc.waitFor()
@@ -85,6 +99,22 @@ try {
   assert.ok(data.entries.length>=19 && !JSON.stringify(data).includes('"password"'))
   await page.waitForTimeout(400)
   await shot('workbench')
+  await click('新建')
+  await fc.getByRole('menuitem',{name:'新建跟进'}).click()
+  await fc.getByText(/第 1 \/ 2 步/).waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+k')
+  const search=fc.getByRole('dialog',{name:'全局搜索'}).getByRole('combobox')
+  await search.fill('票据')
+  await search.fill('巡检设置')
+  await page.keyboard.press('Enter')
+  await fc.getByRole('switch',{name:'启用每日自动巡检'}).waitFor()
+  await page.keyboard.press('Escape')
+  await click('平台中心')
+  await fc.getByText('19 个平台',{exact:true}).waitFor()
+  await shot('platforms')
+  await click('自动化')
+  await shot('flows')
   await click('技能库')
   await fc.getByText('zhangwuyou',{exact:true}).waitFor()
   await fc.getByText('finance-reconcile',{exact:true}).waitFor()
@@ -141,6 +171,12 @@ try {
   await page.keyboard.press('Escape')
 
   await click('工作台')
+  await shot('active')
+  await page.keyboard.press('Control+k')
+  await search.fill('示例企业')
+  await fc.getByRole('option').filter({hasText:'示例企业'}).first().waitFor()
+  await shot('search')
+  await page.keyboard.press('Escape')
   await click('票账核对')
   await shot('query')
   await click('填入对话')
@@ -154,6 +190,46 @@ try {
   await page.getByText('浏览器',{exact:true}).first().waitFor()
   assert.deepEqual(errors,[])
   console.log('Packaged DSH Web, owner authentication, skill hot-load, client, reminders and sidebar passed.')
+  if (background) {
+    // Prove a real automatic inspection works with all browser windows closed.
+    await page.getByText('财税工作台',{exact:true}).first().click()
+    await click('催单与续约')
+    await fc.getByText('自动巡检已暂停',{exact:true}).waitFor()
+    await click('新建跟进')
+    const title='关闭工作台后自动提醒'
+    await dialog.getByLabel('事项名称').fill(title)
+    await dialog.getByLabel('约定到期日').fill(clock().day)
+    await click('保存计划')
+    await dialog.waitFor({state:'hidden'})
+    await click('巡检设置')
+    const toggle=dialog.getByRole('switch',{name:'启用每日自动巡检'})
+    assert.equal(await toggle.isChecked(),false)
+    await toggle.click()
+    await click('保存')
+    await dialog.waitFor({state:'hidden'})
+    assert.deepEqual(errors,[])
+    await browser.close()
+    const closed=Date.now()
+    const db=new DatabaseSync(dbFile,{readOnly:true})
+    try {
+      db.exec('PRAGMA busy_timeout=5000')
+      const query=db.prepare('SELECT day,stamp,status,role FROM receipts WHERE title=?')
+      assert.equal(query.all(title).length,0)
+      while (!query.get(title) && Date.now()-closed<75000) {
+        assert.equal(host.exitCode,null)
+        await delay(500)
+      }
+      const rows=query.all(title)
+      assert.equal(rows.length,1,'one automatic inbox notification')
+      const [row]=rows
+      assert.ok(row.stamp>=closed)
+      assert.equal(row.role,'inbox')
+      assert.equal(row.status,'inbox')
+      const settings=JSON.parse(db.prepare('SELECT data FROM config WHERE id=1').get().data)
+      assert.equal(settings.lastAuto,row.day)
+      console.log('Host inspected with browser closed. Exactly one inbox receipt after '+(row.stamp-closed)+' ms.')
+    } finally { db.close() }
+  }
 } catch (error) {
   await page?.screenshot({path:join(results,'dsh-failure.png')}).catch(()=>{})
   throw new Error(String(error.stack).replace(/token=\S+/g,'token=***'))

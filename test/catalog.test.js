@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { KEY, readLocal, exportCatalog, importCatalog, merge, normalize } from '../src/store.js'
 import { safeUrl } from '../shared/sites.js'
+import { PLATFORMS } from '../shared/platforms.js'
 import { readQueue, registerTools } from '../host/apps.js'
 import { catalog } from '../host/catalog.js'
 import { createMailer } from '../host/mailer.js'
@@ -14,6 +15,31 @@ function storage() {
   const values = new Map()
   return { getItem:key => values.get(key) ?? null, setItem:(key,value) => values.set(key,value) }
 }
+
+test('修正旧版预置企业入口，保留网址定制、备注、收藏、流程绑定及之后的人工修改', () => {
+  const local=storage()
+  const {data}=readLocal(local)
+  data.seen=data.seen.filter(key=>!key.startsWith('upgrade:'))
+  const old={jdy:'www.jdy.com',ydz:'ydz.yonyou.com',ccb:'ebank.ccb.com',cmb:'ebank.cmbchina.com',boc:'ebsnew.boc.cn',abc:'ebank.abchina.com'}
+  for(const entry of data.entries) if(old[entry.siteId]) entry.url='https://'+old[entry.siteId]+'/'
+  const boc=data.entries.find(e=>e.siteId==='boc')
+  boc.note='华东分行'
+  boc.favorite=true
+  data.apps.push({id:'bank-flow',name:'月检',steps:['核对流水'],entryId:boc.id})
+  data.entries.push({id:'my-bank',siteId:'ccb',name:'建设银行企业网银',url:'https://company.example.invalid/'})
+  local.setItem(KEY,JSON.stringify(data))
+  const updated=readLocal(local).data
+  for(const id of Object.keys(old)){
+    assert.equal(updated.entries.find(s=>s.siteId===id).url,PLATFORMS.find(s=>s.siteId===id).url)
+  }
+  assert.equal(updated.entries.find(s=>s.id==='my-bank').url,'https://company.example.invalid/')
+  const changed=updated.entries.find(s=>s.id===updated.apps.at(-1).entryId)
+  assert.equal(changed.note,'华东分行')
+  assert.equal(changed.favorite,true)
+  changed.url='https://ebsnew.boc.cn/'
+  local.setItem(KEY,JSON.stringify(updated))
+  assert.equal(readLocal(local).data.entries.find(s=>s.id===changed.id).url,changed.url)
+})
 function file(t) {
   const dir = mkdtempSync(join(tmpdir(),'finance-apps-'))
   t.after(() => rmSync(dir,{recursive:true,force:true}))

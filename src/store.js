@@ -9,6 +9,10 @@ const stamp = value => Number.isSafeInteger(value) && value > 0 && value < 25340
 const legacyNotes = {
   kdzwy: '代账主管账号 · 管理 32 套账', etax: '企业业务 · 需短信验证', icbc: '基本户 · 按月导出流水与回单',
 }
+const formerUrls = {
+  jdy:'www.jdy.com', ydz:'ydz.yonyou.com', ccb:'ebank.ccb.com', cmb:'ebank.cmbchina.com',
+  boc:'ebsnew.boc.cn', abc:'ebank.abchina.com',
+}
 
 export function platformIds(app) {
   const extra = Array.isArray(app.extraEntryIds) ? app.extraEntryIds.map(str) : []
@@ -113,6 +117,19 @@ export function readLocal(storage) {
       }
     }
     if (text === null || migrated) data = merge(data, { templates: true })
+    // Migrate only the original unedited entry points, once. A later local
+    // change (even back to the former URL) must remain under the user's control.
+    if (!data.seen.includes('upgrade:platforms-0.5')) {
+      for (const entry of data.entries) {
+        const former = formerUrls[entry.siteId]
+        if (!former || entry.url !== 'https://' + former + '/' || !data.seen.includes('site:'+entry.siteId)) continue
+        const preset = PLATFORMS.find(p=>p.siteId===entry.siteId && p.name===entry.name)
+        if (!preset) continue
+        entry.url = preset.url
+        if (entry.note==='企业账户') entry.note=preset.note
+      }
+      mark(data.seen,'upgrade:platforms-0.5')
+    }
     // The former enterprise VAT demo pointed to the individual income tax portal.
     if (migrated) {
       const vat = data.apps.find(a => a.id === 'app-demo-vat' && a.entryId === 'site-demo-etax'

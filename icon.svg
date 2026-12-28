@@ -1,7 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Finance console">
-  <path d="M18 1 34 10 34 26 18 35 2 26 2 10Z" fill="#215bfd"/>
-  <path d="M2 10 18 19 34 10 18 1Z" fill="#4a8bff"/>
-  <path d="M18 19 34 10V26L18 35Z" fill="#1640c5"/>
-  <path d="m9 14 9-5 9 5-9 5z" fill="#d8f9ff"/>
-  <path d="m9 20 9 5 9-5" stroke="#63f6fc" fill="none" stroke-width="3" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" role="img" aria-label="Finance console">
+  <rect x="1" y="1" width="34" height="34" rx="10" fill="#007b69"/>
+  <path d="M8 10.4 18.1 6 28 10.4 17.8 15z" fill="#9bffda"/>
+  <path d="M8 15v4.4l9.8 4.4L28 19.2v-4.4l-10.2 4.6z" fill="white"/>
+  <path d="m8 23.4 9.8 4.4 10.2-4.6" stroke="white" stroke-width="2.5" stroke-linejoin="round"/>
 </svg>

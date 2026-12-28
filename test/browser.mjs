@@ -1,55 +1,16 @@
 import assert from 'node:assert/strict'
-import { readFileSync, mkdirSync } from 'node:fs'
-import { build } from 'esbuild'
-import { chromium } from 'playwright'
-import { createDesk } from '../host/followup.js'
-import { financeRoute } from '../index.js'
 import { KEY } from '../src/store.js'
+import { openWorkbench } from './harness.mjs'
 
-const outbound = []
-const mailer = {
-  configured:true, verify:async()=>true,
-  send:async(address,message)=>{outbound.push({address,message});return {status:'sent',detail:''}},
-}
-const desk=createDesk(':memory:',mailer)
-const route=financeRoute(desk,'test-results/no-queue.json',()=>({list:async()=>[
-  {name:'zhangwuyou',provider:'finance-console',description:'测试技能'},
-  {name:'finance-reconcile',provider:'finance-console',description:'核对票据'},
-]}))
-const fixture=(await build({entryPoints:['test/fixture.jsx'],bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0].text
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
-const page=await browser.newPage({locale:'zh-CN',viewport:{width:1250,height:920}})
-const errors=[]
-page.on('pageerror',e=>errors.push(e.message))
-page.setDefaultTimeout(4500)
-mkdirSync('test-results',{recursive:true})
-await page.route('**/*',async r=>{
-  const req=r.request()
-  const {pathname,hostname}=new URL(req.url())
-  if (hostname!=='finance.invalid') return r.abort()
-  if (pathname==='/') return r.fulfill({contentType:'text/html',body:'<!doctype html><html><meta charset="utf-8"><style>body{margin:0} #mount{height:100vh}</style><div id="mount"></div><script src="/fixture.js"></script><script src="/client.js"></script></html>'})
-  if (pathname==='/fixture.js') return r.fulfill({contentType:'application/javascript',body:fixture})
-  if (pathname==='/client.js') return r.fulfill({contentType:'application/javascript',body:readFileSync('client.js')})
-  if (pathname===route.path) {
-    const result=await route.fetch(new Request(req.url(),{method:req.method(),headers:req.headers(),body:req.postData()}))
-    return r.fulfill({status:result.status,contentType:'application/json',body:await result.text()})
-  }
-  return r.fulfill({status:404})
+const { page,desk,outbound,errors,btn,click,dialog,label,shot,back,stored,snapshot,close }=await openWorkbench({
+  engine:process.env.QA_BROWSER || 'chromium',
 })
-const btn=name=>page.getByRole('button',{name,exact:true}).first()
-const click=name=>btn(name).click()
-const dialog=page.getByRole('dialog')
-const label=name=>dialog.getByLabel(name,{exact:true})
-const shot=name=>page.screenshot({path:'test-results/'+name+'.png'})
-const back=async()=>{await page.evaluate(()=>window.back());await page.locator('.fc').waitFor()}
-const stored=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY)
-const snapshot=()=>page.evaluate(()=>window.observed)
 async function checkWidth(width,tab) {
   await page.setViewportSize({width,height:830})
   const overflow=await page.evaluate(()=>{
     const nodes=document.querySelectorAll('.fc,.fc-bar,.fc-header,.fc-scroll,.fc-body,.fc-section,.fc-row,.fc-toolbar,.fc-modal-content,.fc-footer')
     const out=[...nodes].filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>node.className)
-    const hero=document.querySelector('.fc-summary')
+    const hero=document.querySelector('.fc-metrics')
     if (hero && [...hero.querySelectorAll('button')].some(node => node.getBoundingClientRect().right > hero.getBoundingClientRect().right)) out.push('metric')
     return out
   })
@@ -60,6 +21,7 @@ try {
   await page.locator('.fc').waitFor()
   await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.apps?.length===12,KEY)
   assert.doesNotMatch(JSON.stringify(await stored()),/"account"|"password"/)
+  await shot('home-new')
   await click('查看指引')
   await click('下一步')
   await click('下一步')
@@ -77,7 +39,8 @@ try {
   await dialog.getByRole('combobox',{name:'跟进类型'}).selectOption('materials')
   await dialog.getByRole('combobox',{name:'通知对象'}).selectOption('both')
   await label('每隔多少天提醒').fill('1')
-  await click('保存计划')
+  await click('预览邮件')
+  assert.ok(await btn('保存计划').isDisabled())
   assert.equal(desk.snapshot().plans.length,0,'external notification must be confirmed')
   await dialog.getByRole('checkbox').check()
   await click('保存计划')
@@ -159,7 +122,7 @@ try {
   assert.deepEqual((await snapshot()).tabs.at(-1).opts,{})
   await back()
   await page.keyboard.press('Control+k')
-  await dialog.getByRole('searchbox').fill('界面测试企业')
+  await dialog.getByRole('combobox').fill('界面测试企业')
   await dialog.getByText('界面测试企业').first().click()
   await dialog.getByText('客户联系人').waitFor()
   await click('记录沟通')
@@ -218,6 +181,27 @@ try {
   await click('企业信用核查')
   await checkWidth(360,'mobile dialog')
   await shot('mobile-task')
+  await page.keyboard.press('Escape')
+  for (const width of [320,540,720,1080,1440]){
+    await checkWidth(width,'dark workspace')
+    await click('月度对账')
+    await checkWidth(width,'task')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+k')
+    await dialog.getByRole('combobox').waitFor()
+    await checkWidth(width,'search')
+    await page.keyboard.press('Escape')
+    await click('催单与续约')
+    await click('新建跟进')
+    await checkWidth(width,'plan')
+    await dialog.getByRole('combobox',{name:'通知对象'}).selectOption('owner')
+    await click('预览邮件')
+    await dialog.getByRole('checkbox').waitFor()
+    await checkWidth(width,'mail approval')
+    await click('返回修改')
+    await page.keyboard.press('Escape')
+    await click('工作台')
+  }
   assert.deepEqual(errors,[])
   console.log('Browser interactions, consent, CRM, delivery history, skills, dispatch, dark theme and eight widths passed.')
 } catch (e) {
@@ -225,6 +209,5 @@ try {
   console.error(errors)
   throw e
 } finally {
-  await browser.close()
-  await desk.close()
+  await close()
 }
