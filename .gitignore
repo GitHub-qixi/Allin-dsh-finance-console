@@ -1,4 +1,4 @@
-# 财务导出可能含明文密码，包括浏览器重复下载的副本
+# 财务导出与旧版备份
 finance-console.json
 finance-console ([0-9]*).json
 finance-console-[0-9]*.json
@@ -7,6 +7,8 @@ finance-console [0-9]*.json
 # DSH 本地状态和应用队列
 .dsh/
 host-apps.json
+finance.sqlite*
+test-results/
 
 # 本地配置和密钥
 .env

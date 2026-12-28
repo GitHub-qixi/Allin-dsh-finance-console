@@ -1,0 +1,168 @@
+// Exercise the tarball in an isolated DSH Web profile. No real business websites,
+// model credentials, pre-existing DSH profile or external mail server are needed.
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { join, resolve, sep } from 'node:path'
+import { chromium } from 'playwright'
+import { KEY } from '../src/store.js'
+import { addDays, clock } from '../shared/followup.js'
+
+const { version, name } = JSON.parse(readFileSync('package.json','utf8'))
+const tarball = resolve('dist', name+'-'+version+'.tgz')
+assert.ok(existsSync(tarball),'请先运行 npm pack --pack-destination dist')
+assert.ok(process.env.DSH_BIN,'请设置 DSH_BIN，指向 @deepseek-ai/dsh/lib/bin.js')
+const bin = realpathSync(process.env.DSH_BIN)
+const results = resolve('test-results')
+mkdirSync(results, {recursive:true})
+const temp = realpathSync(mkdtempSync(join(results,'dsh-')))
+const options = {
+  cwd: temp, windowsHide:true,
+  env: { ...process.env, DSH_HOME:join(temp,'home'), DSH_AGENTS_HOME:join(temp,'agents'), NO_COLOR:'1' },
+}
+for (const name of Object.keys(options.env)) {
+  if (/^(FINANCE_SMTP_|DEEPSEEK_|DSH_)/i.test(name) && !['DSH_HOME','DSH_AGENTS_HOME'].includes(name)) delete options.env[name]
+}
+
+function boot(child) {
+  return new Promise((resolve, reject) => {
+    let log = ''
+    const timer = setTimeout(() => fail('启动超时'),40000)
+    function fail(reason) {
+      clearTimeout(timer)
+      reject(new Error(reason+' '+log.replace(/token=\S+/g,'token=***').slice(-1200)))
+    }
+    function output(data) {
+      log = (log + data.toString()).slice(-4000)
+      const login = log.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[^\s\x1b]+(?=\s|\x1b)/)?.[0]
+      if (login) { clearTimeout(timer); resolve(login) }
+    }
+    child.stdout.on('data',output)
+    child.stderr.on('data',output)
+    child.once('error',error=>fail(error.message))
+    child.once('exit',code=>fail('DSH 退出 '+code))
+  })
+}
+
+let host, browser, page
+try {
+  const cli = (...args) => execFileSync(process.execPath,[bin,...args],{...options,timeout:120000,encoding:'utf8'})
+  console.log('DSH',cli('--version').trim(),'installing',name,version)
+  cli('plugin','--profile','web','add',tarball)
+  const installed = realpathSync(join(temp,'home','profiles','web','node_modules',name))
+  assert.ok(installed.startsWith(temp+sep))
+  for(const file of ['client.js','index.js','host/followup.js','skills/zhangwuyou/SKILL.md']) {
+    assert.deepEqual(readFileSync(join(installed,file)),readFileSync(file),'installed '+file)
+  }
+  host = spawn(process.execPath,[bin,'web','--host','127.0.0.1','--no-open','--port','0'],options)
+  const login = await boot(host)
+  const origin = new URL(login).origin
+  for (const view of ['','?view=skills','?view=apps','?view=contacts&customer=fake']) {
+    assert.equal((await fetch(origin+'/api/finance-console'+view)).status,401)
+  }
+  browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
+  page = await browser.newPage({locale:'zh-CN',viewport:{width:1480,height:1000}})
+  const errors=[], visits=[]
+  page.on('pageerror',e=>errors.push(e.message.replace(/token=\S+/g,'token=***')))
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url())
+    if (url.origin===origin) return route.continue()
+    visits.push(url.hostname)
+    return route.fulfill({contentType:'text/html',body:'<h1>Local test platform</h1>'})
+  })
+  page.setDefaultTimeout(10000)
+  const fc=page.locator('.fc')
+  const click=name=>fc.getByRole('button',{name,exact:true}).first().click()
+  const shot=name=>page.screenshot({path:join(results,'dsh-'+name+'.png'),animations:'disabled'})
+  await page.goto(login)
+  await fc.waitFor()
+  await page.getByRole('button',{name:'继续',exact:true}).click({timeout:3500}).catch(()=>{})
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.apps.length===12,KEY)
+  const data=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY)
+  assert.ok(data.entries.length>=19 && !JSON.stringify(data).includes('"password"'))
+  await page.waitForTimeout(400)
+  await shot('workbench')
+  await click('技能库')
+  await fc.getByText('zhangwuyou',{exact:true}).waitFor()
+  await fc.getByText('finance-reconcile',{exact:true}).waitFor()
+  await shot('skills')
+
+  // Dynamic import also has to work through pnpm's installed path.
+  const skill = join(installed,'skills','local-ledger-check')
+  mkdirSync(skill)
+  writeFileSync(join(skill,'finance.json'),JSON.stringify({
+    site:{ name:'本地测试入口',url:'https://ledger.example.invalid/' },
+    apps:[{name:'动态导入的测试流程',steps:['核对测试资料'],readOnly:true}],
+  }))
+  writeFileSync(join(skill,'SKILL.md'),'---\nname: local-ledger-check\ndescription: 本地联调测试资料核对\n---\n仅测试。\n')
+  await fc.getByText('local-ledger-check',{exact:true}).waitFor({timeout:32000})
+  await fc.getByText('动态导入的测试流程',{exact:true}).waitFor()
+
+  await click('客户管理')
+  await click('新增客户')
+  const dialog=page.getByRole('dialog')
+  await dialog.getByLabel('客户名称').fill('示例企业 · 仅供演示')
+  await dialog.getByLabel('服务项目').fill('代理记账与年度申报')
+  await dialog.getByLabel('联系人').fill('示例联系人')
+  await dialog.getByLabel('负责人',{exact:true}).fill('财税服务组')
+  await click('保存并跟进')
+  await dialog.getByLabel('约定到期日').fill(addDays(clock().day,12))
+  await click('保存计划')
+  await dialog.waitFor({state:'hidden'})
+  await click('催单与续约')
+  await click('立即巡检')
+  await click('执行本次巡检')
+  await dialog.waitFor({state:'hidden'})
+  await click('通知记录')
+  await fc.getByText('已提醒',{exact:true}).waitFor()
+  await click('查看计划')
+  await dialog.getByText('示例企业 · 仅供演示',{exact:true}).waitFor()
+  await page.keyboard.press('Escape')
+  await click('全部')
+  await fc.locator('.fc-toast').waitFor({state:'hidden'})
+  await shot('reminders')
+  await click('客户管理')
+  await click('详情')
+  await click('记录沟通')
+  await dialog.getByLabel('沟通内容').fill('已核对服务范围，约定本周确认新一年度的代理记账安排。')
+  await dialog.getByLabel('下次回访（可选）').fill(addDays(clock().day,2))
+  await click('保存')
+  await dialog.locator('.fc-contact').getByText(/已核对服务范围/).waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({state:'hidden'})
+  await click('详情')
+  await dialog.locator('.fc-contact').getByText(/已核对服务范围/).waitFor()
+  await dialog.getByText(/客户回访/).first().waitFor()
+  await dialog.locator('.fc-modal-status').waitFor({state:'hidden'})
+  await shot('customer')
+  await page.keyboard.press('Escape')
+
+  await click('工作台')
+  await click('票账核对')
+  await shot('query')
+  await click('填入对话')
+  await page.getByText(/进行只读财税查询/).first().waitFor()
+  await page.waitForTimeout(800)
+  await page.getByText('浏览器',{exact:true}).first().click()
+  await page.waitForTimeout(700)
+  assert.ok(visits.includes('gj.kdzwy.com') && visits.includes('inv-veri.chinatax.gov.cn'),'Both sidebar tabs')
+  await page.getByText('财税工作台',{exact:true}).first().click()
+  await click('打开 DSH 侧栏浏览器')
+  await page.getByText('浏览器',{exact:true}).first().waitFor()
+  assert.deepEqual(errors,[])
+  console.log('Packaged DSH Web, owner authentication, skill hot-load, client, reminders and sidebar passed.')
+} catch (error) {
+  await page?.screenshot({path:join(results,'dsh-failure.png')}).catch(()=>{})
+  throw new Error(String(error.stack).replace(/token=\S+/g,'token=***'))
+} finally {
+  await browser?.close()
+  if (host && host.exitCode===null && !host.signalCode && host.pid) {
+    const stopped=once(host,'exit')
+    host.kill()
+    await stopped
+  }
+  if (temp.startsWith(realpathSync(results)+sep+'dsh-')) rmSync(temp,{recursive:true,force:true,maxRetries:5})
+}

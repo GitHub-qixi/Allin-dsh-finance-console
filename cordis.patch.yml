@@ -1,3 +1,20 @@
+# The Web profile ships the Browser tab disabled. Opt into the same tab as Desktop.
+- id: ui-sidebar-browser
+  disabled: false
+
 - insert:
+    - id: finance-console-skills
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      config:
+        providerName: finance-console
+        includeDefaultRoots: false
+        watch: true
+        watchFollowSymlinks: false
+        bundledSkillDir: !!js >-
+          process.getBuiltinModule('node:path').join(
+            process.getBuiltinModule('node:path').dirname(
+              process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-finance-console/package.json')
+            ), 'skills'
+          )
     - id: finance-console
       name: dsh-finance-console
