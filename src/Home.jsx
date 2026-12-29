@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, ArrowUpRight, CalendarCheck2, ChevronLeft, ChevronRight, Clock3, FileCheck2, GraduationCap,
-  Landmark, ListFilter, Plus, Repeat2, Search, SearchCheck, Sparkles, UserPlus, X } from 'lucide-react'
+  Landmark, ListFilter, Plus, Repeat2, Search, SearchCheck, UserPlus, X } from 'lucide-react'
 import { addDays, daysUntil, isDue, projectedReminder, scheduledNotice } from '../shared/followup.js'
 import { QUERIES } from '../shared/platforms.js'
 import { Btn, Empty, IconBtn, Mark, Rows, Section, byId, useDesk } from './ui.jsx'
@@ -13,9 +13,8 @@ function QuickQuery() {
   const {show} = useDesk()
   const [text, setText] = useState('')
   return <section className="fc-query" aria-label="跨平台联查">
-    <Signal/>
     <div className="fc-ask">
-      <h1><Sparkles size={23} strokeWidth={2} aria-hidden="true"/>跨平台联查</h1>
+      <h1>跨平台联查</h1>
       <form onSubmit={e => {e.preventDefault(); show('task',{task:text.trim()})}} autoComplete="off">
         <Search size={19} aria-hidden="true"/>
         <input aria-label="联查任务" placeholder="输入想查的资料，例如核对上月发票和账簿" value={text} onChange={e => setText(e.target.value)}/>
@@ -26,6 +25,7 @@ function QuickQuery() {
           onClick={() => show('task',{ query,task:text.trim() })}>{query[0]}</Btn>)}
       </div>
     </div>
+    <Signal/>
   </section>
 }
 

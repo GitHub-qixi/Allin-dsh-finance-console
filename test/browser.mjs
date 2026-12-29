@@ -11,7 +11,9 @@ async function checkWidth(width,tab) {
     const nodes=document.querySelectorAll('.fc,.fc-bar,.fc-header,.fc-scroll,.fc-body,.fc-section,.fc-row,.fc-toolbar,.fc-modal-content,.fc-footer')
     const out=[...nodes].filter(node=>node.scrollWidth>node.clientWidth+1).map(node=>node.className)
     const hero=document.querySelector('.fc-metrics')
-    if (hero && [...hero.querySelectorAll('button')].some(node => node.getBoundingClientRect().right > hero.getBoundingClientRect().right)) out.push('metric')
+    // Gecko rounds individual grid tracks to 1/60 CSS px. Four tracks can
+    // differ from their container by a few hundredths without any scroll.
+    if (hero && [...hero.querySelectorAll('button')].some(node => node.getBoundingClientRect().right > hero.getBoundingClientRect().right + 0.1)) out.push('metric')
     return out
   })
   assert.deepEqual(overflow,[],tab+' overflows at '+width+'px: '+overflow.join(', '))
@@ -133,12 +135,12 @@ try {
   assert.equal(desk.snapshot().plans[0].target,'inbox')
   assert.equal(desk.snapshot().plans[0].type,'visit')
   await dialog.getByRole('button',{name:'编辑',exact:true}).click()
-  await label('停发客户邮件').check()
+  await label('停发客户邮件和频道提醒').check()
   await click('保存')
   await dialog.waitFor({state:'hidden'})
   assert.equal(desk.snapshot().customers[0].stopMail,true)
   await click('客户管理')
-  await page.getByText('客户邮件已停发').waitFor()
+  await page.getByText('客户通知已停发').waitFor()
   await click('详情')
   await dialog.getByText('确认本月回单，计划下周回访').waitFor()
   await shot('customer')

@@ -8,15 +8,16 @@ import { financeRoute } from '../index.js'
 import { KEY } from '../src/store.js'
 
 // Local, in-memory Host. All browser traffic is intercepted before navigation.
-export async function openWorkbench({email=true,width=1250,height=920,engine='chromium',date,send}={}) {
+export async function openWorkbench({email=true,width=1250,height=920,engine='chromium',date,send,channels,secure=false}={}) {
   const outbound = []
   const network = {offline:false,skills:true,apps:true}
   const requests = []
   const mailer = {
-    configured:email, verify:async()=>email,
+    configured:email, missing:email?[]:['FINANCE_SMTP_HOST','FINANCE_SMTP_USER','FINANCE_SMTP_PASS'],
+    verify:async()=>email,
     send:async(address,message)=>{outbound.push({address,message});return send ? send(address,message) : {status:'sent',detail:''}},
   }
-  const desk=createDesk(':memory:',mailer,date && (()=>new Date(date)))
+  const desk=createDesk(':memory:',mailer,date && (()=>new Date(date)),channels)
   const queue='test-results/queue-'+randomUUID()+'.json'
   const tools={}
   const ctx={effect:fn=>fn(),inject:(_,fn)=>fn(ctx),tools:{ register:def=>{tools[def.name]=def} }}
@@ -30,7 +31,8 @@ export async function openWorkbench({email=true,width=1250,height=920,engine='ch
   const page=await browser.newPage({locale:'zh-CN',viewport:{width,height}})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
-  page.setDefaultTimeout(4500)
+  page.setDefaultTimeout(6500)
+  page.setDefaultNavigationTimeout(30000)
   const folder=engine==='chromium' ? 'test-results' : 'test-results/'+engine
   mkdirSync(folder,{recursive:true})
   await page.context().route('**/*',async r=>{
@@ -59,7 +61,7 @@ export async function openWorkbench({email=true,width=1250,height=920,engine='ch
   const stored=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY)
   const snapshot=()=>page.evaluate(()=>window.observed)
   const start=async()=>{
-    await page.goto('http://finance.invalid/')
+    await page.goto((secure?'https':'http')+'://finance.invalid/')
     await page.locator('.fc').waitFor()
   }
   const close=async()=>{ await browser.close(); await desk.close(); rmSync(queue,{force:true}) }

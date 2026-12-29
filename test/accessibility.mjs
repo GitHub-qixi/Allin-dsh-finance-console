@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { openWorkbench } from './harness.mjs'
 
 const {start,page,click,btn,dialog,control,close,errors,label,shot}=await openWorkbench({
-  width:1200,height:860,date:'2026-12-28T06:15:00Z',engine:process.env.QA_BROWSER || 'chromium',
+  width:1200,height:860,secure:true,date:'2026-12-28T06:15:00Z',engine:process.env.QA_BROWSER || 'chromium',
 })
 const action=name=>control(dialog,name).click()
 const escape=async()=>{
@@ -61,6 +61,7 @@ try {
       } else if(name==='全局搜索') await finder.click()
       else await click(name)
       await dialog.waitFor()
+      if(name==='新手指引') await dialog.getByText('使用前需要配置什么？').click()
       await scan(theme+' '+name)
       if(name==='月度对账'){
         await dialog.locator('.fc-task-preview summary').click()
@@ -80,10 +81,18 @@ try {
     await scan(theme+' 添加流程')
     await escape()
     await click('平台中心')
+    await click('账号库')
+    await dialog.waitFor()
+    await scan(theme+' 账号库')
+    await escape()
     await click('导入与导出')
     await scan(theme+' 导入')
     await escape()
     await click('催单与续约')
+    await click('通知渠道')
+    await dialog.waitFor()
+    await scan(theme+' 通知渠道')
+    await escape()
     await click('巡检设置')
     await action('管理员配置说明')
     await scan(theme+' 巡检设置')

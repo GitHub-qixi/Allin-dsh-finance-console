@@ -1,18 +1,45 @@
 import { useState } from 'react'
 import { Command } from 'cmdk'
-import { ArrowRight, Bot, ChevronRight, Compass, Globe, Monitor, Play, Search, Sparkles, ArrowUp, ArrowDown, CornerDownLeft, UserPlus, Settings2, History, CalendarPlus } from 'lucide-react'
+import { ArrowRight, Bot, ChevronRight, Compass, X, Globe, Monitor, Play, Search, PanelsTopLeft, ArrowUp, ArrowDown, CornerDownLeft, UserPlus, Settings2, History, CalendarPlus, KeyRound, MessagesSquare } from 'lucide-react'
 import { Btn, Mark, Modal, useDesk } from './ui.jsx'
 import { TYPES, STATUS, monthLabel } from '../shared/followup.js'
 import { matchingSite } from './store.js'
 
 const steps = [
-  { label:'打开平台', title:'打开第一个平台', icon:Globe, text:'在 DSH 左栏选择工作区，再从「平台中心」打开网站。请在原站登录，工作台不会保存账号或密码。',
+  { label:'打开平台', title:'打开第一个平台', icon:Globe, text:'在 DSH 左栏选择工作区，再从「平台中心」打开网站。账号库初始为空。点平台旁的「账号」可加密保存多个登录账号，登录和扫码请在原站完成。',
     hint:'网站不允许嵌入时，点平台旁的外部打开图标，改用系统浏览器。', action:'选择平台' },
-  { label:'核对资料', title:'让助手核对资料', icon:Sparkles, text:'在「跨平台联查」中选择网站和任务。先用「只读查询」，展开「预览给助手的指令」，核对客户和所属期。',
+  { label:'核对资料', title:'让助手核对资料', icon:PanelsTopLeft, text:'在「跨平台联查」中选择网站和任务。先用「只读查询」，展开「预览给助手的指令」，核对客户和所属期。',
     hint:'「填入对话」只留草稿。操作网页需要会话已启用浏览器工具。登录、扫码和确认申报请本人完成。', action:'试试联查' },
   { label:'客户跟进', title:'安排催单和续约', icon:Bot, text:'添加客户后点「保存并跟进」，选日期、频率和通知对象。首次可选「仅工作台」，到期后点「现在提醒我」。',
-    hint:'「现在提醒我」只处理当前这一项。催收资料时可逐项登记，收齐后再安排下月。', action:'添加客户' },
+    hint:'「现在提醒我」只处理当前这一项。需要对外通知时，可为客户和负责人分别选择邮件或 DSH 频道。', action:'添加客户' },
 ]
+export function FirstSteps({tab}) {
+  const {data,desk,save,go,show,online}=useDesk()
+  const opened=data.entries.some(s=>s.lastOpenedAt)
+  const [skip,jump]=useState(0)
+  if (data.guided || !data.seen.includes('tour:active')) return null
+  const completed=[opened,desk.customers.length>0,desk.plans.length>0]
+  const index=[0,1,2].find(i=>!completed[i] && i>=skip) ?? 3
+  const platform=tab==='platforms'
+  const cards=[
+    ['打开常用平台',platform?'点“打开”进入网站，星标可固定到首页。需要保存登录信息时点“账号”。':'从平台中心选择一个网站，在侧栏打开。',platform?'访问说明':'去平台中心',()=>platform?show('access'):go('platforms')],
+    ['登记第一位客户','只需客户名称，邮箱和负责人可以稍后补充。','去登记',()=>show('customer')],
+    ['设置首次提醒','先选“仅工作台”试用，确认后再启用邮件或频道。','去安排',()=>show('plan',{due:desk.today})],
+    ['查看跟进进度','在周历核对提醒日，到“催单与续约”查看发送结果。','查看跟进',()=>{finish();go('plans')}],
+  ]
+  const [title,info,label,act]=cards[index]
+  function finish(){ save({...data,seen:data.seen.filter(v=>v!=='tour:active')}) }
+  return <aside className="fc-tour" aria-label="首次使用提示">
+    <div className="fc-tour-number">{Math.min(index+1,3)} / 3</div>
+    <div className="fc-main" aria-live="polite" key={index+tab}><strong>{title}</strong><small>{info}</small></div>
+    <div className="fc-actions">
+      <Btn kind="soft" onClick={act} disabled={!online && index>0}>{label}</Btn>
+      {index<3 && <Btn kind="link" onClick={()=>jump(index+1)}>跳过此步</Btn>}
+      <Btn kind="icon" icon={X} aria-label="关闭动态提示" onClick={finish}/>
+    </div>
+  </aside>
+}
+
 export function Guide() {
   const { go, show, save, data, hide } = useDesk()
   const [index, set] = useState(0)
@@ -30,7 +57,16 @@ export function Guide() {
     <div className="fc-actions" aria-live="polite"><Mark tone="books" icon={step.icon}/><h2>{index+1} / 3　{step.title}</h2></div>
     <p>{step.text}</p><p className="fc-guide-tip">{step.hint}</p>
     <Btn kind="link" onClick={() => index === 0 ? go('platforms') : index === 1 ? show('task') : show('customer')}>{step.action}<ChevronRight size={15}/></Btn>
+    <details className="fc-config-guide"><summary>使用前需要配置什么？</summary>
+      <p>建档、收件和工作台提醒可直接使用。每日巡检需要 DSH 保持运行。</p>
+      <p>查询网站需要工作区、模型和浏览器工具。账号库由你设置主密码，实际登录请在原站完成。</p>
+      <p>发邮件要在 DSH 配置 SMTP，再填客户或负责人邮箱。频道提醒要连接带财税适配的 IM 助理，并选择已授权的会话。</p>
+    </details>
     <hr/><div className="fc-actions">
+      <Btn kind="link" onClick={()=>{
+        save({...data,guided:false,seen:[...new Set([...data.seen,'tour:active'])]});go('home')
+      }}>重新开启动态提示</Btn>
+      <Btn kind="link" onClick={() => show('channels')}>通知渠道</Btn>
       <Btn kind="link" onClick={() => show('how')}>添加技能</Btn>
       <Btn kind="link" onClick={() => show('settings')}>巡检设置</Btn>
       <Btn kind="link" onClick={() => show('backup')}>备份平台与流程</Btn>
@@ -57,12 +93,14 @@ export function Finder({ start }) {
   const clients=new Map(desk.customers.map(c=>[c.id,c.name]))
   const groups = [
     ['快捷操作', [
-      ['跨平台任务', () => show('task'), Sparkles, '联查 对账 查资料'],
+      ['跨平台任务', () => show('task'), PanelsTopLeft, '联查 对账 查资料'],
       ['空白对话', () => launch({}), Monitor, '新建对话'],
       ['侧栏浏览器', () => launch({browser:true}), Globe, '打开网页'],
       ...start ? [] : [
         ['新增客户', () => show('customer'), UserPlus, '建档'],
         ['新建跟进', () => show('plan'), CalendarPlus, '催单 催收 续约 回访'],
+        ['本机账号库', () => show('accounts'), KeyRound, '平台账号 密码 登录'],
+        ['通知渠道', () => show('channels'), MessagesSquare, '频道 微信 邮件 发送'],
         ['巡检设置', () => show('settings'), Settings2, '邮箱 自动通知 发信'],
         ['通知记录', () => go('plans','history'), History, '历史 催单'],
       ],

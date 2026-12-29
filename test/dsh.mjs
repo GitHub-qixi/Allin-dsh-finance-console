@@ -11,6 +11,7 @@ import { chromium } from 'playwright'
 import { KEY } from '../src/store.js'
 import { addDays, clock } from '../shared/followup.js'
 import { createDesk } from '../host/followup.js'
+import { verifyImProvider } from './im-contract.mjs'
 
 const { version, name } = JSON.parse(readFileSync('package.json','utf8'))
 const tarball = resolve('dist', name+'-'+version+'.tgz')
@@ -55,9 +56,17 @@ try {
   const cli = (...args) => execFileSync(process.execPath,[bin,...args],{...options,timeout:120000,encoding:'utf8'})
   console.log('DSH',cli('--version').trim(),'installing',name,version)
   cli('plugin','--profile','web','add',tarball)
+  if(process.env.QA_IM_PACKAGE || process.env.QA_STOCK_IM) {
+    // Explicitly skip protobufjs' optional build hook only in the disposable QA profile.
+    const workspace=join(temp,'home','profiles','web','pnpm-workspace.yaml')
+    writeFileSync(workspace,'\nallowBuilds:\n  protobufjs: false\n',{flag:'a'})
+    cli('plugin','--profile','web','add',process.env.QA_STOCK_IM
+      ? '@michengai/dsh-im-connect@1.0.63' : realpathSync(process.env.QA_IM_PACKAGE))
+    if (!process.env.QA_STOCK_IM) await verifyImProvider(join(temp,'home','profiles','web'))
+  }
   const installed = realpathSync(join(temp,'home','profiles','web','node_modules',name))
   assert.ok(installed.startsWith(temp+sep))
-  for(const file of ['client.js','index.js','host/followup.js','shared/platforms.js','skills/zhangwuyou/SKILL.md',
+  for(const file of ['client.js','index.js','host/followup.js','host/channels.js','host/mailer.js','shared/followup.js','docs/配置与安装.md','shared/platforms.js','skills/zhangwuyou/SKILL.md',
     'skills/finance-reconcile/SKILL.md','THIRD-PARTY-NOTICES.txt']) {
     assert.deepEqual(readFileSync(join(installed,file)),readFileSync(file),'installed '+file)
   }
@@ -72,7 +81,7 @@ try {
   host = spawn(process.execPath,[bin,'web','--host','127.0.0.1','--no-open','--port','0'],options)
   const login = await boot(host)
   const origin = new URL(login).origin
-  for (const view of ['','?view=skills','?view=apps','?view=contacts&customer=fake']) {
+  for (const view of ['','?view=skills','?view=apps','?view=channels','?view=contacts&customer=fake']) {
     assert.equal((await fetch(origin+'/api/finance-console'+view)).status,401)
   }
   browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
@@ -91,6 +100,13 @@ try {
   const shot=name=>page.screenshot({path:join(results,'dsh-'+name+'.png'),animations:'disabled'})
   await page.goto(login)
   await fc.waitFor()
+  if (process.env.QA_IM_PACKAGE) {
+    const im=await page.evaluate(async()=> (await fetch('/api/finance-console?view=channels')).json())
+    assert.equal(im.enabled,true,'IM provider registered')
+    assert.equal(im.platforms.length,9)
+    assert.equal(im.sessions.length,0,'fresh profile has no linked accounts')
+    console.log('DSH IM provider ready',im.platforms.map(p=>p.name))
+  }
   // The host can start the plugin before either first-use window has opened.
   // Only handle the two known prompts in this freshly created test profile.
   const preview=page.getByText('预览版说明',{exact:true}).first()
@@ -152,6 +168,15 @@ try {
   await click('保存计划')
   await dialog.waitFor({state:'hidden'})
   await click('催单与续约')
+  if(process.env.QA_STOCK_IM || process.env.QA_IM_PACKAGE) {
+    await click('通知渠道')
+    await dialog.getByText(process.env.QA_STOCK_IM?/已发现 IM 助理，仅可查看连接状态/:/频道适配已启用/).waitFor()
+    assert.equal(await dialog.locator('.fc-channel-list > span').count(),9)
+    await shot(process.env.QA_STOCK_IM?'stock-im':'im-channels')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    console.log(process.env.QA_STOCK_IM?'Read-only IM discovery passed.':'Linked IM discovery passed.')
+  }
   await click('立即巡检')
   await click('执行本次巡检')
   await dialog.waitFor({state:'hidden'})

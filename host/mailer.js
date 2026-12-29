@@ -7,15 +7,19 @@ export function createMailer(env = process.env, createTransport = nodemailer.cre
   const { FINANCE_SMTP_HOST: host, FINANCE_SMTP_USER: user, FINANCE_SMTP_PASS: pass } = env
   const port = Number(env.FINANCE_SMTP_PORT || '465')
   const from = env.FINANCE_SMTP_FROM || user
-  const configured = !!(host && user && pass && isEmail(from)
-    && Number.isInteger(port) && port > 0 && port <= 65535)
+  const missing = [
+    !host?.trim() && 'FINANCE_SMTP_HOST', !user?.trim() && 'FINANCE_SMTP_USER',
+    !pass && 'FINANCE_SMTP_PASS', (user || from) && !isEmail(from) && 'FINANCE_SMTP_FROM',
+    (!Number.isInteger(port) || port<=0 || port>65535) && 'FINANCE_SMTP_PORT',
+  ].filter(Boolean)
+  const configured = missing.length===0
   const transport = configured && createTransport({
     host, port, secure: port === 465, requireTLS: true, auth: { user, pass },
     connectionTimeout: 12000, greetingTimeout: 10000, socketTimeout: 20000, dnsTimeout: 10000,
     disableFileAccess: true, disableUrlAccess: true,
   })
   return {
-    configured,
+    configured, missing,
     async verify() {
       if (!configured) return false
       try { return await transport.verify() } catch { return false }

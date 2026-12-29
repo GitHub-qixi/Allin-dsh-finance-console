@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { BookOpen, Check, ChevronRight, CloudDownload, Download, Edit3, FileCode2, Globe,
-  CircleHelp, Ellipsis, ListChecks, Play, Plus, RefreshCw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react'
+import { KeyRound, BookOpen, Check, ChevronRight, CloudDownload, Download, Edit3, FileCode2, Globe,
+  CircleHelp, Ellipsis, ListChecks, Play, Plus, RefreshCw, PanelsTopLeft, Star, Trash2, Upload, X } from 'lucide-react'
 import { safeUrl, stepsFrom } from '../shared/sites.js'
+import { vaultInfo } from './vault.js'
 import { instruction } from './bridge.jsx'
 import { CATEGORIES, PLATFORMS, QUERIES } from '../shared/platforms.js'
 import { exportCatalog, importCatalog, matchingSite, merge, platformIds, uid } from './store.js'
@@ -14,7 +15,7 @@ function rowControls(item, site, { data, show, save, toast }) {
   function remove() {
     if (site && data.apps.some(a => platformIds(a).includes(item.id))) return toast('请先在自动化中改绑或删除相关流程')
     show('confirm', {
-      title: '删除' + (site ? '平台' : '流程'), info: '确定删除「' + item.name + '」？', submit: '删除', danger: true,
+      title: '删除' + (site ? '平台' : '流程'), info: '确定删除「' + item.name + '」？' + (site?'请先到账号库处理关联账号。删除平台会保留加密记录，之后仍可在账号库删除。':''), submit: '删除', danger: true,
       action: () => save({ ...data, [key]: data[key].filter(x => x.id !== item.id) }, '已删除'),
     })
   }
@@ -29,6 +30,8 @@ function rowControls(item, site, { data, show, save, toast }) {
 export function Platforms() {
   const desk = useDesk()
   const { data, save, show, openSite, filter, setFilter, query, setQuery } = desk
+  let counts={}
+  try { counts=vaultInfo(localStorage).counts } catch { /* Browser storage disabled */ }
   const items = data.entries.filter(s => (filter === 'all' || (filter === 'fav' ? s.favorite : s.category === filter))
     && matches(query, s.name, s.category, s.note, s.url))
   function favorite(s) {
@@ -37,8 +40,8 @@ export function Platforms() {
     save({ ...data, entries }, s.favorite ? '已取消收藏' : '已添加到首页常用平台')
   }
   return <>
-    <Head title="平台中心" info="在 DSH 侧栏打开网站，账号和密码由你在原站输入。">
-      <Btn icon={Sparkles} onClick={() => show('task')}>跨平台联查</Btn>
+    <Head title="平台中心" info="可为同一平台保存多个账号。首次使用由你填写，登录时自行选择。">
+      <Btn icon={PanelsTopLeft} onClick={() => show('task')}>跨平台联查</Btn>
       <Btn kind="primary" icon={Plus} onClick={() => show('site')}>添加平台</Btn>
     </Head>
     <div className="fc-toolbar">
@@ -47,6 +50,7 @@ export function Platforms() {
       <SearchBox value={query} onChange={setQuery} placeholder="搜索平台、域名、备注"/>
       <span className="fc-muted">{items.length} 个平台</span>
       <div className="fc-actions">
+        <Btn kind="link" icon={KeyRound} onClick={()=>show('accounts')}>账号库</Btn>
         <Btn kind="link" icon={CircleHelp} onClick={()=>show('access')}>访问帮助</Btn>
         <Btn kind="link" onClick={() => show('backup')}>导入与导出</Btn>
       </div>
@@ -61,6 +65,7 @@ export function Platforms() {
         <div className="fc-actions">
           {s.url ? <Btn kind="soft" icon={Globe} onClick={() => openSite(s)}>打开</Btn> :
             <Btn kind="soft" icon={Edit3} onClick={()=>show('site',s)}>补全网址</Btn>}
+          {s.url && <Btn kind="link" aria-label={'管理账号，'+s.name} onClick={()=>show('accounts',{site:s})}>账号{counts[s.id]>0?' '+counts[s.id]:''}</Btn>}
           {s.url && <Btn kind="link" onClick={() => show('task', { site: s })}>交给助手</Btn>}
           <External site={s}/>{rowControls(s, true, desk)}
         </div>
@@ -131,7 +136,7 @@ export function Skills() {
       {skills.map(s => <article key={s.name} className="fc-skill">
         <div className="fc-line"><div className="fc-actions"><Mark icon={FileCode2} tone="books"/>
           <h2>{s.name}</h2><Badge tone="ok">{s.bundled ? '已加载' : '已有同名技能优先'}</Badge></div>
-          <Btn kind="soft" icon={Sparkles} onClick={() => show('task',{ skill:s.name, site:matchingSite(data.entries,s.site) })}>使用技能</Btn>
+          <Btn kind="soft" icon={PanelsTopLeft} onClick={() => show('task',{ skill:s.name, site:matchingSite(data.entries,s.site) })}>使用技能</Btn>
         </div>
         <p>{s.whenToUse || s.description}</p>
         {s.issue && <p className="fc-warning">{s.issue}</p>}
@@ -342,7 +347,7 @@ export function Backup() {
     } catch (e) { setError(e instanceof SyntaxError ? '请使用从工作台导出的 JSON 文件' : e.message) }
   }
   return <Modal title="平台与流程备份">
-    <p>仅包含平台、备注和流程步骤。请检查文本里是否有敏感信息。客户资料、收件人和提醒计划保留在 DSH 本机。</p>
+    <p>仅包含平台、备注和流程步骤，不含账号库。请检查文本里是否有敏感信息。客户资料、收件人和提醒计划保留在 DSH 本机。</p>
     <div className="fc-actions"><Btn icon={Download} onClick={download}>导出 JSON</Btn>
       <label className="fc-btn fc-upload"><Upload size={16}/>导入并合并<input type="file" accept=".json,application/json"
         onChange={e => { upload(e.target.files[0]); e.target.value='' }}/></label></div>

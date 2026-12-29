@@ -73,7 +73,7 @@ const icons = { books: BookOpen, tax: Landmark, invoice: ReceiptText, company: B
 export function Mark({ site, icon: Icon, tone = 'other' }) {
   const type = PLATFORMS.find(p => p.siteId === site?.siteId)?.icon || tone
   const Graphic = Icon || icons[type] || FileCheck2
-  return <span className={'fc-mark fc-' + type}><Graphic size={21} strokeWidth={1.85}/></span>
+  return <span className={'fc-mark fc-' + type}><Graphic size={18} strokeWidth={1.5} aria-hidden="true"/></span>
 }
 export function Badge({ children, tone = '' }) {
   return <span className={'fc-badge ' + (tone && 'fc-' + tone)}>{children}</span>
@@ -89,8 +89,8 @@ export function Field({ label, hint, wide, children }) {
 export function Select({ values, ...props }) {
   const choices = Array.isArray(values) ? values : Object.entries(values)
   return <select {...props}>{choices.map(row => {
-    const [value, title] = Array.isArray(row) ? row : [row, row]
-    return <option key={value} value={value}>{title}</option>
+    const [value, title, disabled] = Array.isArray(row) ? row : [row, row]
+    return <option key={value} value={value} disabled={disabled}>{title}</option>
   })}</select>
 }
 
@@ -145,12 +145,13 @@ export function Rows({ items, children, batch=40 }) {
 }
 
 export function External({ site }) {
-  return site.url ? <a href={site.url} target="_blank" rel="noopener noreferrer" className="fc-btn fc-icon"
+  const {accountHint}=useDesk()
+  return site.url ? <a onClick={event=>{if(accountHint({sites:[site]},site.url)) event.preventDefault()}} href={site.url} target="_blank" rel="noopener noreferrer" className="fc-btn fc-icon"
     title="在外部打开" aria-label={'在外部打开' + site.name}><ArrowUpRight size={17}/></a> : null
 }
 
 export function Modal({ title, children, onSubmit, submit = '保存', footer, danger = false, wide = false,
-  close, cancelLabel = '取消', consent, disabled = false }) {
+  close, cancelLabel = '取消', consent, consentLabel, disabled = false }) {
   const { hide, message } = useDesk()
   const ref = useRef(null)
   const [busy, setBusy] = useState(false)
@@ -190,7 +191,7 @@ export function Modal({ title, children, onSubmit, submit = '保存', footer, da
       {(footer || onSubmit) && <div className="fc-footer">
         {consent && <label className="fc-check fc-consent"><input type="checkbox" checked={accepted===consent}
           onChange={event => accept(event.target.checked ? consent : null)}/>
-          我已核对收件人、内容和频率，确认有权发送此邮件通知。</label>}
+          {consentLabel || '我已核对收件人、内容和频率，确认有权发送此邮件通知。'}</label>}
         {footer}
         {onSubmit && <><Btn onClick={cancel} disabled={busy}>{cancelLabel}</Btn>
           <Btn type="submit" kind={danger ? 'danger' : 'primary'} disabled={busy || !!blocked} icon={busy ? LoaderCircle : null}>

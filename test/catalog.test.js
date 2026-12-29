@@ -191,8 +191,12 @@ test('工作台路由拒绝非 JSON 写入，错误不返回服务端密钥',asy
 
 test('邮件配置失败不发送，拒绝多地址，SMTP 认证和不明故障分开记录',async()=>{
   assert.equal(createMailer({}).configured,false)
+  assert.deepEqual(createMailer({}).missing,['FINANCE_SMTP_HOST','FINANCE_SMTP_USER','FINANCE_SMTP_PASS'])
   const env={ FINANCE_SMTP_HOST:'example.invalid', FINANCE_SMTP_USER:'sender@example.invalid', FINANCE_SMTP_PASS:'secret',
     FINANCE_SMTP_PORT:'587' }
+  assert.deepEqual(createMailer({...env,FINANCE_SMTP_USER:'local-login',FINANCE_SMTP_PORT:'xyz'}).missing,
+    ['FINANCE_SMTP_FROM','FINANCE_SMTP_PORT'])
+  assert.deepEqual(createMailer({...env,FINANCE_SMTP_PORT:'65536'}).missing,['FINANCE_SMTP_PORT'])
   let code='EAUTH'
   const sender=createMailer(env, options=>{
     assert.ok(options.requireTLS)

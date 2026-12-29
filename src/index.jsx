@@ -4,17 +4,20 @@ import * as Tooltip from '@radix-ui/react-tooltip'
 import {
   Bell, BellRing, Blocks, CircleHelp, Globe, LayoutDashboard, MessageSquarePlus,
   PanelRightOpen, Search, Users, Workflow, X, Plus, ChevronDown, UserPlus, CalendarPlus,
-  Sparkles, SquarePlus, Clock3, Info,
+  PanelsTopLeft, SquarePlus, Clock3, Info,
 } from 'lucide-react'
 import { clock } from '../shared/followup.js'
 import { api, createLauncher, instruction } from './bridge.jsx'
 import { KEY, merge, platformIds, readLocal, saveLocal } from './store.js'
 import { ActionMenu, Btn, Confirm, Desk, IconBtn, byId, useDesk } from './ui.jsx'
+import { Channels, Letter } from './Delivery.jsx'
+import { Accounts, AccountShortcut } from './Accounts.jsx'
+import { promptSites } from './vault.js'
 import { Home } from './Home.jsx'
 import { AccessHelp, Apps, Backup, CatalogEditor, Platforms, RunDialog, Skills, TaskDialog } from './Workflows.jsx'
 import { ContactEditor, CustomerDetail, CustomerEditor, Customers } from './Customers.jsx'
 import { Authorize, Inspect, PlanDetail, PlanEditor, Received, Reminders, Settings, SnoozeDialog, StatusDialog } from './Reminders.jsx'
-import { Finder, Guide, How } from './Guide.jsx'
+import { Finder, Guide, How, FirstSteps } from './Guide.jsx'
 import css from './style.css'
 
 const panel = 'finance-console'
@@ -24,7 +27,7 @@ const tabs = {
   plans: ['催单与续约', BellRing, Reminders], skills: ['技能库', Blocks, Skills],
 }
 const modals = {
-  guide: Guide, how: How, search: Finder, start: Finder, task: TaskDialog,
+  channels: Channels, letter: Letter, accounts: Accounts, guide: Guide, how: How, search: Finder, start: Finder, task: TaskDialog,
   site: CatalogEditor, app: CatalogEditor, run: RunDialog, backup: Backup, access: AccessHelp,
   customer: CustomerEditor, customerDetail: CustomerDetail, contact: ContactEditor, plan: PlanEditor, planDetail: PlanDetail,
   settings: Settings, inspect: Inspect, snooze: SnoozeDialog, status: StatusDialog, authorize: Authorize, received: Received,
@@ -34,8 +37,8 @@ const toText = error => error instanceof TypeError ? '无法连接 DSH 财税服
 
 function Logo() {
   return <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-    <rect x="1" y="1" width="34" height="34" rx="10" fill="#007b69"/>
-    <path d="M8 10.4 18.1 6 28 10.4 17.8 15z" fill="#9bffda"/>
+    <rect x="1" y="1" width="34" height="34" rx="10" fill="#315bea"/>
+    <path d="M8 10.4 18.1 6 28 10.4 17.8 15z" fill="#c9ddff"/>
     <path d="M8 15v4.4l9.8 4.4L28 19.2v-4.4l-10.2 4.6z" fill="#fff"/>
     <path d="m8 23.4 9.8 4.4 10.2-4.6" stroke="white" strokeWidth="2.5" strokeLinejoin="round"/>
   </svg>
@@ -46,7 +49,7 @@ function CreateMenu() {
   return <ActionMenu trigger={<Btn className="fc-create" aria-label="新建" kind="primary" icon={Plus}>
     <span>新建</span><ChevronDown size={14}/></Btn>} label="新建项目" items={[
     {title:'新建对话',icon:MessageSquarePlus,run:() => show('start')},
-    {title:'跨平台任务',icon:Sparkles,run:() => show('task')},
+    {title:'跨平台任务',icon:PanelsTopLeft,run:() => show('task')},
     {group:'客户服务'},
     {title:'新增客户',icon:UserPlus,run:() => show('customer')},
     {title:'新建跟进',icon:CalendarPlus,run:() => show('plan')},
@@ -72,6 +75,29 @@ function Console({ bridge }) {
   const [filter,setFilter] = useState('all')
   const [query,setQuery] = useState('')
   const [modal, setModal] = useState(null)
+  const [im,setIm] = useState(null)
+  const [channelRevision,reloadChannels] = useState(0)
+  const needChannels = tab === 'plans' || ['channels','plan','inspect','authorize'].includes(modal?.type)
+  // Channel titles belong to the IM directory. Avoid enumerating it from
+  // unrelated pages, CRM saves and the regular workbench polling path.
+  useEffect(() => {
+    if (!needChannels) { setIm(null); return }
+    let current=true,reading=false
+    const load = async () => {
+      if (reading || document.visibilityState==='hidden') return
+      reading=true
+      try {
+        const directory=await api('channels')
+        if (current) setIm(directory)
+      } catch {
+        if (current) setIm({enabled:false,sessions:[],platforms:[],failed:true})
+      } finally { reading=false }
+    }
+    load()
+    const poll=setInterval(load,30000)
+    document.addEventListener('visibilitychange',load)
+    return ()=>{ current=false;clearInterval(poll);document.removeEventListener('visibilitychange',load) }
+  },[needChannels,channelRevision])
   const [message,setMessage] = useState(initial.migrated ? '平台和流程已保留，旧版账号及密码字段已清除。' : '')
   const [lastRead, setLastRead] = useState(() => {
     try { return Number(window.localStorage.getItem(KEY+'.read')) || 0 } catch { return 0 }
@@ -90,7 +116,7 @@ function Console({ bridge }) {
   function show(type, item = {}) {
     setMessage('')
     if (type === 'plan' && !desk.customers.length && !item.customerId) {
-      setModal({ type:'customer',item:{ ...item,followup:true } })
+      setModal({ type:'customer',item:{ due:item.due,initialPlan:item,followup:true } })
     } else setModal({ type, item })
   }
   useEffect(() => {
@@ -185,7 +211,16 @@ function Console({ bridge }) {
     }
   }, [])
 
-  async function launch(options) {
+  function accountHint(options,external) {
+    let sites
+    try { sites=promptSites(options.sites || [],window.localStorage) } catch { return false }
+    if (!sites.length) return false
+    show('accounts',{site:sites[0],sites,options,external})
+    return true
+  }
+
+  async function launch(options,skipHint=false) {
+    if (!skipHint && accountHint(options)) return
     if (busyRef.current) return
     busyRef.current = true; setBusy(true)
     const ids = options.sites?.map(s => s.id) || []
@@ -221,7 +256,8 @@ function Console({ bridge }) {
 
   const Page = tabs[tab][2]
   const Dialog = modals[modal?.type]
-  const value = { portal,data,save,desk,online,go,show,hide,toast,message,command,skills,skillError,sync,query,setQuery,filter,setFilter,launch,openSite,run }
+  const value = { portal,accountHint,refresh,refreshChannels:()=>reloadChannels(n=>n+1),data,save,desk:{...desk,im},
+    online,go,show,hide,toast,message,command,skills,skillError,sync,query,setQuery,filter,setFilter,launch,openSite,run }
   return <Desk.Provider value={value}>
     <Tooltip.Provider delayDuration={380} skipDelayDuration={70}>
     <Tabs.Root className="fc" ref={portal} lang="zh-CN" aria-busy={busy} value={tab} onValueChange={key => go(key)}>
@@ -261,6 +297,7 @@ function Console({ bridge }) {
         <main className="fc-body">
           {blocked && <p className="fc-warning">浏览器数据无法读写，已停止保存和迁移。请检查本地存储权限及剩余空间，原数据未被覆盖。</p>}
           {issue && <div className="fc-warning fc-line"><span>{issue}</span><Btn onClick={refresh}>重新连接</Btn></div>}
+          {!blocked && <FirstSteps tab={tab}/>}
           {Object.keys(tabs).map(key => <Tabs.Content className="fc-content" key={key} value={key}>
             {tab === key && <Page/>}
           </Tabs.Content>)}
@@ -291,6 +328,9 @@ export function apply(ctx) {
   }, () => <LayoutDashboard size={18}/>)), 'finance-console: navigation')
   ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({ name:'main',key:panel },
     () => <Console bridge={bridge}/>)), 'finance-console: page')
+  ctx.effect(() => ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+    name:'conversation.input.left',id:'finance-console-accounts',order:850,
+  }, ({sessionId})=><AccountShortcut key={sessionId} ids={bridge.sitesFor(sessionId)}/>)), 'finance-console: login shortcut')
   // Only the overlay is mounted in both the welcome composer and a running chat.
   ctx.effect(() => ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
     name:'conversation.input.overlay',id:'finance-console-relay',order:900,

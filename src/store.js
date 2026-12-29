@@ -117,6 +117,7 @@ export function readLocal(storage) {
       }
     }
     if (text === null || migrated) data = merge(data, { templates: true })
+    if (text === null) mark(data.seen,'tour:active')
     // Migrate only the original unedited entry points, once. A later local
     // change (even back to the former URL) must remain under the user's control.
     if (!data.seen.includes('upgrade:platforms-0.5')) {

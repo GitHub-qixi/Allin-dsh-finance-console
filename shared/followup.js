@@ -133,9 +133,11 @@ export function recipients(plan, customer, day) {
   // Editing/authorizing must check both destinations, even for a future handoff.
   const roles = plan.target === 'handoff' && day ? [day > plan.due ? 'owner' : 'customer']
     : ['both','handoff'].includes(plan.target) ? ['customer', 'owner'] : [plan.target]
-  return roles.map(role => ({
-    role, address: role === 'inbox' ? '' : role === 'owner' ? customer.ownerEmail : customer.email,
-  }))
+  return roles.map(role => {
+    const channel = role !== 'inbox' && plan.routes?.[role]
+    return channel ? {role,channel,address:channel.label}
+      : {role,address:role==='inbox' ? '' : role==='owner' ? customer.ownerEmail : customer.email}
+  })
 }
 
 export function messageFor(plan, customer, role) {
@@ -157,7 +159,7 @@ export function messageFor(plan, customer, role) {
   const text = [greeting, '', '事项：' + plan.title, '约定日期：' + plan.due, '',
     role === 'customer' ? detail : '给客户的跟进内容：' + detail,
     ...(missing.length ? ['', '尚缺资料', ...missing.map((name,i) => (i+1) + '. ' + name)] : []),
-    '', role === 'customer' ? '如已处理或希望暂停提醒，请回复此邮件。' : '处理后请在财税工作台更新跟进状态。',
+    '', role === 'customer' ? (plan.routes?.customer ? '如已处理或希望暂停提醒，请直接回复。' : '如已处理或希望暂停提醒，请回复此邮件。') : '处理后请在财税工作台更新跟进状态。',
   ].join('\n')
   return { subject, text }
 }
@@ -172,14 +174,39 @@ export function recipientIssue(plan, customer) {
   if (!customer) return '请选择客户'
   const list = recipients(plan, customer)
   if (customer.stopMail && list.some(r => r.role === 'customer'
-    || (r.address && r.address.toLowerCase() === customer.email?.toLowerCase()))) {
-    return '该客户已停发邮件，请选仅工作台或独立的负责人邮箱'
+    || (!r.channel && r.address && r.address.toLowerCase() === customer.email?.toLowerCase()))) {
+    return '该客户已停发邮件及频道提醒，请选仅工作台或独立的负责人'
   }
-  for (const { role, address } of list) {
+  for (const { role, address, channel } of list) {
+    if (channel) {
+      if (!channel.id || !channel.label) return '请选择'+TARGETS[role]+'的频道会话'
+      continue
+    }
     if (role !== 'inbox' && !isEmail(address)) return '请先补全' + TARGETS[role] + '邮箱'
   }
-  if (list.length === 2 && list[0].address.toLowerCase() === list[1].address.toLowerCase()) {
+  if (list.length===2 && list[0].channel && list[0].channel.id===list[1].channel?.id)
+    return '客户和负责人不能选择同一个频道会话'
+  if (list.length === 2 && list.every(r=>!r.channel) && list[0].address.toLowerCase() === list[1].address.toLowerCase()) {
     return '客户和负责人邮箱相同，请只选择一个收件人'
   }
   return ''
+}
+
+export function deliveryIssue(plan,customer,mail,im) {
+  if (plan.target==='inbox') return ''
+  const list = recipients(plan,customer || {})
+  if (!mail && list.some(r=>!r.channel)) return '尚未配置发信邮箱，可选已连接的频道或仅工作台提醒。'
+  const issue=recipientIssue(plan,customer)
+  if (issue) return issue
+  for (const {role,channel} of list) {
+    if (!channel) continue
+    const session=im?.sessions.find(s=>s.id===channel.id)
+    if (!session?.online || session.group!==channel.group || session.label!==channel.label)
+      return TARGETS[role]+'的频道会话已变更或未连接，请刷新并重新选择'
+  }
+  return ''
+}
+
+export function receiptLabel(row) {
+  return row.status==='sent' && row.routeId ? '频道已受理' : RESULTS[row.status]
 }

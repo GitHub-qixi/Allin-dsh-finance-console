@@ -10,6 +10,7 @@ const state = window.observed = { tabs:[], sent:[], drafts:{}, seed:'', attachme
 function mount(id) {
   mounted = id
   const Relay = records.get('conversation.input.overlay')
+  const Shortcut = records.get('conversation.input.left')
   function Composer() {
     const [draft,setDraft] = React.useState(state.seed)
     state.drafts[id]=draft
@@ -19,7 +20,7 @@ function mount(id) {
         state.sent.push({ id,draft }); setDraft('')
       },
     }
-    return <><Relay sessionId={id} useInput={f=>f({draft,phase:'plain', attachmentIds:state.attachments})}
+    return <><Shortcut sessionId={id}/><Relay sessionId={id} useInput={f=>f({draft,phase:'plain', attachmentIds:state.attachments})}
       inputActions={input}/><textarea value={draft} onChange={e=>setDraft(e.target.value)}/></>
   }
   root.render(<Composer key={id}/>)

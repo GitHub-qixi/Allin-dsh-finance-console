@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { registerTools, readQueue } from './host/apps.js'
 import { catalog } from './host/catalog.js'
 import { createDesk, InputError, check } from './host/followup.js'
+import { createChannels } from './host/channels.js'
 import { createMailer } from './host/mailer.js'
 
 function json(body, status = 200) {
@@ -19,6 +20,7 @@ export function financeRoute(desk, queue, skills) {
         if (request.method === 'GET') {
           const params = new URL(request.url).searchParams
           const view = params.get('view')
+          if (view === 'channels') return json(desk.channels())
           if (view === 'apps') return json({ apps: readQueue(queue) })
           if (view === 'skills') return json({ skills: await catalog(skills()) })
           if (view === 'contacts') return json(desk.contacts(params.get('customer'),Number(params.get('before'))))
@@ -45,7 +47,8 @@ export function apply(ctx) {
   try { readQueue(queue) } catch { ctx.logger?.warn('财税工作台无法读取应用队列，已保留原文件') }
 
   ctx.inject(['connection'], scope => {
-    const desk = createDesk(join(root, 'finance.sqlite'), createMailer())
+    const desk = createDesk(join(root, 'finance.sqlite'), createMailer(), undefined,
+      createChannels(() => scope.get('financeIm')))
     scope.effect(() => {
       const checkTime = async () => {
         try { await desk.tick() } catch { scope.logger?.warn('财税工作台巡检中断，请检查数据目录与通知记录') }

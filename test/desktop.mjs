@@ -5,11 +5,13 @@ import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createServer } from 'node:http'
 import { dirname, join, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright'
 import { replay } from './desktop-usability.mjs'
+import { verifyImProvider } from './im-contract.mjs'
 import { KEY } from '../src/store.js'
 
 assert.equal(process.platform,'win32','此测试使用 Windows 版 DSH Desktop')
@@ -36,6 +38,22 @@ for (const [key,folder] of Object.entries({
   mkdirSync(env[key],{recursive:true})
 }
 let active=false
+const observed=[]
+// A local test page records only whether either field became non-empty.
+// It has no submit target, remote resources or access to real websites.
+const loginSite=createServer((req,res)=>{
+  if (req.url==='/empty' || req.url==='/filled') observed.push(req.url)
+  res.setHeader('Content-Type','text/html; charset=utf-8')
+  res.setHeader('Cache-Control','no-store')
+  if(req.url!=='/') {res.end();return}
+  res.end(`<!DOCTYPE html><html lang="zh-CN"><title>独立测试站</title>
+    <style>body{font:16px/1.7 sans-serif;padding:36px}input{display:block;width:80%;padding:8px;margin-bottom:14px}</style>
+    <h1>本机测试站</h1><label>账号<input autocomplete="off"></label><label>密码<input type="password" autocomplete="off"></label>
+    <p>仅供登录界面验证，无提交功能。</p>
+    <script>const check=()=>fetch([...document.querySelectorAll('input')].some(el=>el.value)?'/filled':'/empty')
+    document.addEventListener('input',check)
+    check();setTimeout(check,300);setTimeout(check,900)</script></html>`)
+})
 async function waitFor(get,what) {
   const deadline=Date.now()+35000
   while (Date.now()<deadline) {
@@ -55,7 +73,7 @@ async function desktop(label,work) {
   active=true
   const shot=async name=>{
     await page.waitForTimeout(220)
-    await page.screenshot({path:join(output,name+'.png'),animations:'disabled'})
+    await page.screenshot({path:join(output,name+'.png'),animations:'disabled',timeout:30000})
   }
   try {
     const portFile=join(userDir,'DevToolsActivePort')
@@ -103,11 +121,19 @@ try {
     '& $env:QA_DSH_CLI plugin --profile desktop add $env:QA_FINANCE_PACKAGE; exit $LASTEXITCODE'],{
     env:{...env,QA_DSH_CLI:cli,QA_FINANCE_PACKAGE:pkg},cwd:dir,windowsHide:true,timeout:120000,
   })
+  if(process.env.QA_IM_PACKAGE) {
+    writeFileSync(join(profile,'pnpm-workspace.yaml'),'\nallowBuilds:\n  protobufjs: false\n',{flag:'a'})
+    execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+      '& $env:QA_DSH_CLI plugin --profile desktop add $env:QA_FINANCE_PACKAGE; exit $LASTEXITCODE'],{
+      env:{...env,QA_DSH_CLI:cli,QA_FINANCE_PACKAGE:realpathSync(process.env.QA_IM_PACKAGE)},cwd:dir,windowsHide:true,timeout:180000,
+    })
+  }
+  if (process.env.QA_IM_PACKAGE) await verifyImProvider(profile)
   const installed=realpathSync(join(profile,'node_modules',name))
   assert.ok(installed.startsWith(dir+sep))
   const bundles=JSON.parse(readFileSync(join(profile,'package.json'),'utf8')).dsh.profile.bundles
   assert.ok(bundles.includes(name) && bundles.includes('@deepseek-ai/dsh-desktop-host'))
-  for (const file of ['package.json','client.js','index.js','host/followup.js','shared/followup.js',
+  for (const file of ['package.json','client.js','index.js','host/followup.js','host/channels.js','host/mailer.js','shared/followup.js','docs/配置与安装.md',
     'skills/zhangwuyou/SKILL.md','skills/finance-reconcile/SKILL.md']) {
     assert.deepEqual(readFileSync(join(installed,file)),readFileSync(file),file)
   }
@@ -115,6 +141,7 @@ try {
   await desktop('verify',async(page,shot)=>{
     const fc=page.locator('.fc')
     await fc.getByText(/每日 ..:.. 巡检/).first().waitFor({state:'attached'})
+    assert.equal(await page.evaluate(()=>!!globalThis.crypto?.subtle),true,'Desktop Web Crypto')
     await replay(page,shot)
     const saved=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),KEY)
     assert.doesNotMatch(JSON.stringify(saved),/谷雨文具店|测试内部信息/)
@@ -133,6 +160,50 @@ try {
       assert.equal(await fc.getByLabel(name,{exact:true}).inputValue(),'')
     }
     await shot('reuse')
+    await page.keyboard.press('Escape')
+    const click=(root,name)=>root.getByRole('button',{name,exact:true}).click()
+    await fc.getByRole('tab',{name:'平台中心'}).click()
+    const dialog=fc.getByRole('dialog')
+    await click(fc,'添加平台')
+    await dialog.getByLabel('平台名称').fill('独立测试站')
+    loginSite.listen(0,'127.0.0.1')
+    await once(loginSite,'listening')
+    await dialog.getByLabel('入口网址').fill('http://127.0.0.1:'+loginSite.address().port+'/')
+    await click(dialog,'保存')
+    await dialog.waitFor({state:'hidden'})
+    await click(fc,'管理账号，独立测试站')
+    const phrase='desktop-qa-passphrase'
+    await dialog.getByLabel('主密码',{exact:true}).fill(phrase)
+    await dialog.getByLabel('确认主密码',{exact:true}).fill(phrase)
+    await click(dialog,'创建账号库')
+    assert.equal(await dialog.getByLabel('登录账号').inputValue(),'')
+    assert.equal(await dialog.getByLabel('登录密码',{exact:true}).inputValue(),'')
+    await dialog.getByLabel('登录账号').fill('test-user-1')
+    await dialog.getByLabel('登录密码',{exact:true}).fill('qa-dummy-password')
+    await click(dialog,'加密保存')
+    await click(dialog,'打开平台并锁定')
+    await click(page,'打开本机账号库')
+    const login=page.locator('.fc-session-modal').getByRole('dialog')
+    await login.getByLabel('主密码',{exact:true}).fill(phrase)
+    await click(login,'解锁')
+    await click(login,'使用账号')
+    await login.getByText(/test-user-1/).waitFor()
+    await waitFor(()=>observed.length>=3,'侧栏本机测试页完成空白检查')
+    assert.ok(observed.every(s=>s==='/empty'),'平台页面不应自动填入凭据')
+    await shot('key')
+    await page.keyboard.press('Escape')
+    await login.waitFor({state:'hidden'})
+    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/test-user-1|qa-dummy-password|desktop-qa-passphrase/)
+    console.log('Desktop vault, empty fields, session shortcut, encryption passed')
+    await page.getByText('财税工作台',{exact:true}).first().click()
+    if (process.env.QA_IM_PACKAGE) {
+      await fc.getByRole('tab',{name:'催单与续约'}).click()
+      await click(fc,'通知渠道')
+      await dialog.getByText(/频道适配已启用/).waitFor()
+      assert.equal(await dialog.locator('.fc-channel-list > span').count(),9)
+      await shot('channels')
+      console.log('Desktop IM adapter detected all 9 platforms')
+    }
   })
   const db=new DatabaseSync(dbFile,{readOnly:true})
   try {
@@ -153,6 +224,7 @@ try {
     console.log('桌面试用三轮回放通过',result)
   } finally { db.close() }
 } finally {
+  if (loginSite.listening) { loginSite.close();loginSite.closeAllConnections() }
   if (!active && dirname(dir)===root && dir.startsWith(prefix) && realpathSync(dir)===dir) {
     rmSync(dir,{recursive:true,force:true,maxRetries:5})
   }

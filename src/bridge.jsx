@@ -47,6 +47,8 @@ function currentWorkspace(ctx) {
 }
 
 export function createLauncher(ctx) {
+  // Retain only the public platform IDs for the small account shortcut.
+  const sessionSites = new Map()
   let pending, expiry, opening = false, disposed = false
   function clear() { clearTimeout(expiry); pending = undefined }
   async function launch({ sites = [], prompt = '', send = false, browser = false, onOpened, onSubmitted }) {
@@ -63,6 +65,10 @@ export function createLauncher(ctx) {
       if (disposed) return
       pending = { id, sites, prompt, send, browser, onOpened, onSubmitted, opened: false, initialized: !modern }
       expiry = setTimeout(clear, 15000)
+      if (modern && id && sites.length) {
+        sessionSites.set(id,sites.map(s=>s.id))
+        if (sessionSites.size>24) sessionSites.delete(sessionSites.keys().next().value)
+      }
       if (modern) ctx.uiWorkspace.openSession(id)
       else ctx.uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists: 'append' })
     } catch {
@@ -123,5 +129,5 @@ export function createLauncher(ctx) {
     }, [draft, attachments, phase, sessionId, inputActions])
     return notice ? <div role="status">{notice}</div> : null
   }
-  return { launch, Relay, dispose() { disposed = true; clear() } }
+  return { launch, Relay, sitesFor:id=>sessionSites.get(id),dispose() { disposed = true; sessionSites.clear(); clear() } }
 }

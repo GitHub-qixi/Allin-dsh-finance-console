@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Finance console",
-    "description": "Open accounting and tax sites in the DSH sidebar, compare records, run workflows and schedule client follow-ups. Site login credentials are never stored by the plugin. Email requires configuration and confirmation."
+    "description": "Open accounting and tax sites in the DSH sidebar, compare records, run workflows and schedule client follow-ups. Optional encrypted local account vault. Email and DSH channel reminders require setup and confirmation."
   },
   "type": { "label": "Finance console" },
   "guide": {

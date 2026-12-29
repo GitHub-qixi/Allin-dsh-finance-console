@@ -1,6 +1,6 @@
 {
   "name": "dsh-finance-console",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "private": false,
   "description": "DSH 财税工作台，支持多平台联查、技能与流程、客户管理和定时催单续约。",
   "type": "module",
@@ -25,7 +25,8 @@
     "docs/usage.md",
     "docs/home.png",
     "docs/home-phone.png",
-    "docs/guide.png"
+    "docs/guide.png",
+    "docs/配置与安装.md"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -34,6 +35,8 @@
     "test": "node --test test/*.test.js",
     "test:ui": "node test/browser.mjs",
     "test:usability": "node test/usability.mjs",
+    "test:delivery": "node --test test/delivery-ui.mjs",
+    "build:im": "node scripts/im-bridge.mjs",
     "test:features": "node --test test/features.mjs",
     "test:a11y": "node test/accessibility.mjs",
     "test:volume": "node test/volume.mjs",

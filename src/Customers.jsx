@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarPlus, ChevronRight, Edit3, MessageSquarePlus, Plus, Search, Trash2, UserPlus, Users } from 'lucide-react'
+import { Mail, CalendarPlus, ChevronRight, Edit3, MessageSquarePlus, Plus, Search, Trash2, UserPlus, Users } from 'lucide-react'
 import { CHANNELS, TYPES, STATUS, monthLabel } from '../shared/followup.js'
 import { Badge, Btn, DateField, Empty, Field, Filters, Head, IconBtn, Mark, Modal, Rows, SearchBox, Select, byId, matches, timeLabel, useDesk } from './ui.jsx'
 import { QUERIES } from '../shared/platforms.js'
@@ -25,7 +25,7 @@ export function Customers() {
       <Btn icon={UserPlus} kind="primary" onClick={() => show('customer')}>新增客户</Btn>
     </Head>
     <div className="fc-toolbar">
-      <Filters options={{all:'全部客户',active:'跟进中',idle:'暂无跟进',stopped:'停发邮件'}} value={filter} set={setFilter} label="客户筛选"/>
+      <Filters options={{all:'全部客户',active:'跟进中',idle:'暂无跟进',stopped:'停发通知'}} value={filter} set={setFilter} label="客户筛选"/>
       <SearchBox value={query} onChange={setQuery} placeholder="搜索客户、负责人、服务"/>
       <span className="fc-muted">共 {visible.length} 位客户</span>
     </div>
@@ -35,12 +35,13 @@ export function Customers() {
         return <div className="fc-row" key={c.id}>
           <Mark tone="company"/><div className="fc-main"><button className="fc-title-btn" onClick={() => show('customerDetail',c)}>{c.name}</button>
             <small>{c.service || '未填写服务项目'}　{c.contact}</small>
-            {c.stopMail && <Badge tone="bad">客户邮件已停发</Badge>}</div>
+            {c.stopMail && <Badge tone="bad">客户通知已停发</Badge>}</div>
           <div className="fc-secondary"><span>{c.owner ? '负责人　' + c.owner : '待分配负责人'}</span><small>{c.email || '未填写客户邮箱'}</small></div>
           <div className="fc-count"><Badge tone={active.length ? 'ok' : ''}>{active.length} 项跟进</Badge>
             {active[0] && <small>{active[0].due} 到期</small>}
             {!!c.lastContact && <small>沟通于 {timeLabel(c.lastContact)}</small>}</div>
           <div className="fc-actions"><Btn kind="soft" icon={Plus} onClick={() => show('plan',{ customerId:c.id })}>跟进</Btn>
+            <IconBtn icon={Mail} label={'发送邮件给'+c.name} onClick={()=>show('letter',c)}/>
             <Btn kind="link" onClick={() => show('customerDetail', c)}>详情</Btn>
             <IconBtn label={'编辑' + c.name} icon={Edit3} onClick={() => show('customer',c)}/></div>
         </div>
@@ -60,9 +61,9 @@ export function CustomerEditor({ item, back }) {
   const emailChanged = item.id && (draft.email !== item.email || draft.ownerEmail !== item.ownerEmail)
   async function submit(mode) {
     const result = await command('saveCustomer', draft)
-    toast(result.paused ? '已保存，已暂停 ' + result.paused + ' 个相关邮件计划' : '客户资料已保存')
+    toast(result.paused ? '已保存，已暂停 ' + result.paused + ' 个相关通知计划' : '客户资料已保存')
     if (back) back()
-    else if (mode === 'plan' || item.followup) show('plan', { customerId:result.id, due:item.due || desk.today, followup:item.followup })
+    else if (mode === 'plan' || item.followup) show('plan', { ...item.initialPlan,customerId:result.id, due:item.due || desk.today, followup:item.followup })
     else hide()
   }
   return <Modal title={item.id ? '编辑客户' : '新增客户'} onSubmit={submit} submit={item.followup ? '保存并继续' : '保存'}
@@ -73,16 +74,17 @@ export function CustomerEditor({ item, back }) {
       <Field label="客户名称" wide><input required maxLength="100" placeholder="企业全称或客户姓名" {...bind('name')}/></Field>
       <Field label="服务项目"><input maxLength="80" placeholder="如代理记账、工商年报" {...bind('service')}/></Field>
       <Field label="联系人"><input maxLength="50" {...bind('contact')}/></Field>
-      <Field label="客户邮箱" wide><input type="email" placeholder="需要发送给客户时填写" {...bind('email')}/></Field>
+      <Field label="客户邮箱" wide><input type="email" placeholder="需要给客户发邮件时填写" {...bind('email')}/></Field>
       <Field label="负责人"><input maxLength="50" {...bind('owner')}/></Field>
       <Field label="负责人邮箱"><input type="email" {...bind('ownerEmail')}/></Field>
-      <Field label="内部备注" wide hint="仅在本机 DSH 保存，提醒邮件不会包含内部备注。">
+      <Field label="内部备注" wide hint="仅在本机 DSH 保存，外发提醒不会包含内部备注。">
         <textarea maxLength="1000" rows="3" placeholder="记录最近沟通、服务范围或待办" {...bind('note')}/>
       </Field>
       <label className="fc-check fc-wide"><input type="checkbox" checked={!!draft.stopMail}
-        onChange={e => update({ ...draft,stopMail:e.target.checked })}/>停发客户邮件</label>
+        onChange={e => update({ ...draft,stopMail:e.target.checked })}/>停发客户邮件和频道提醒</label>
     </div>
-    {(draft.stopMail || item.stopMail) && <p className="fc-warning">停发会暂停所有涉及客户邮箱的计划。仅工作台及单独发往其他负责人邮箱的计划可继续执行。取消停发后需逐项确认恢复。</p>}
+    <small>更改客户名称后需重新授权外发计划。</small>
+    {(draft.stopMail || item.stopMail) && <p className="fc-warning">停发会暂停所有涉及客户邮箱或客户频道的计划。仅工作台及单独通知其他负责人的计划可继续执行。取消停发后需逐项确认恢复。</p>}
     {emailChanged && <p className="fc-warning">更换邮箱会暂停使用该地址的自动跟进。重新核对收件人后可恢复。</p>}
   </Modal>
 }
@@ -96,7 +98,7 @@ export function CustomerDetail({ item: initial }) {
       action: async () => { await command('deleteCustomer', item); toast('已删除客户') } })
   }
   return <Modal title={item.name}>
-    {item.stopMail && <p className="fc-warning">客户邮件已停发</p>}
+    {item.stopMail && <p className="fc-warning">客户通知已停发</p>}
     <div className="fc-detail">
       <div><small>服务项目</small>{item.service || '未填写'}</div>
       <div><small>客户联系人</small>{[item.contact,item.email].filter(Boolean).join('　') || '未填写'}</div>
@@ -104,6 +106,7 @@ export function CustomerDetail({ item: initial }) {
       <div><small>内部备注</small>{item.note || '无'}</div>
     </div>
     <div className="fc-actions">
+      <Btn icon={Mail} kind="soft" onClick={()=>show('letter',item)}>发送邮件</Btn>
       <Btn icon={Edit3} onClick={() => show('customer',item)}>编辑</Btn>
       <Btn icon={Search} onClick={() => show('task', { subject: item.name, query:QUERIES[0] })}>信用核查</Btn>
       <Btn icon={Search} onClick={() => show('task', { subject:item.name, query:QUERIES[2] })}>票账核对</Btn>
