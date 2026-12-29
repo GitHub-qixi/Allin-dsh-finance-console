@@ -62,6 +62,10 @@ try {
       else await click(name)
       await dialog.waitFor()
       await scan(theme+' '+name)
+      if(name==='月度对账'){
+        await dialog.locator('.fc-task-preview summary').click()
+        await scan(theme+' 指令预览')
+      }
       await escape()
     }
     await click('新建')

@@ -70,7 +70,7 @@
 
 ## 复查
 
-按 [README 开发与验证](../README.md#开发与验证) 安装依赖，运行 `npm test`、`npm run test:browsers`、`npm run test:volume` 和 `npm run test:smtp`。打包后为两种 DSH 版本分别指定 `DSH_BIN` 并运行 `npm run test:dsh`。这些自动化测试不需要真实客户或财税平台账号。公开网站的联网检查独立进行。
+按 [README 开发与验证](usage.md#开发与验证) 安装依赖，运行 `npm test`、`npm run test:browsers`、`npm run test:volume` 和 `npm run test:smtp`。打包后为两种 DSH 版本分别指定 `DSH_BIN` 并运行 `npm run test:dsh`。这些自动化测试不需要真实客户或财税平台账号。公开网站的联网检查独立进行。
 
 用 `npm run test:dsh -- --background` 复测关闭浏览器后的每日巡检。脚本从自动巡检已暂停的一次性配置开始，完成 Web 集成验证后新建当日工作台提醒，开启自动巡检并关闭测试浏览器。脚本只读检查测试库，等待 DSH 宿主的下一次定时检查，最长等待 75 秒。该测试不修改电脑时间。
 

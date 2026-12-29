@@ -60,16 +60,17 @@ function Calendar() {
   ]
   const date = new Date(selected)
   const create=() => show('plan', { due:selected })
-  return <Section title="客户跟进" className="fc-calendar" more="全部计划" onMore={() => go('plans')}
+  const firstCustomer = online && !customers.length && !plans.length
+  return <Section title="客户跟进" className={firstCustomer ? 'fc-calendar fc-first-customer' : 'fc-calendar'} more="全部计划" onMore={() => go('plans')}
     tools={online && !customers.length && <Btn kind="link" icon={UserPlus} onClick={()=>show('customer')}>新增客户</Btn>}>
-    <div className="fc-metrics">
+    {!firstCustomer && <div className="fc-metrics">
       {metrics.map(([label,count,key,full]) =>
         <button key={key} type="button" title={full} aria-label={online ? undefined : '未连接，'+label}
           className={key==='late' && count>0 ? 'fc-negative' : ''}
           onClick={()=>key==='customers'?go(key):go('plans',key)}>
           <b>{online?count:'–'}</b><span>{label}</span>
         </button>)}
-    </div>
+    </div>}
     <div className="fc-calendar-line fc-line">
       <strong>{date.getUTCFullYear()} 年 {date.getUTCMonth()+1} 月</strong>
       <div className="fc-actions">
@@ -96,7 +97,13 @@ function Calendar() {
     {online && jobs.length>0 && <div className="fc-legend" aria-hidden="true">
       <i/>提醒日<i className="fc-due-mark"/>到期日
     </div>}
-    {!online ? <Empty title="等待巡检服务连接" icon={Clock3}/> : items.length ?
+    {!online ? <Empty title="等待巡检服务连接" icon={Clock3}/> : firstCustomer ?
+      <div className="fc-first-date">
+        <CalendarCheck2 size={22} aria-hidden="true"/>
+        <div><strong>约定到期日 · {date.getUTCMonth()+1} 月 {date.getUTCDate()} 日</strong>
+          <small>点上方日期可改期。添加客户后，设置提前几天提醒。</small></div>
+      </div>
+      : items.length ?
       <div className="fc-daylist"><Rows items={items} key={selected} batch={12}>{p =>
         <div key={p.id} className="fc-event">
           <button className="fc-event-open" onClick={()=>show('planDetail',p)}>

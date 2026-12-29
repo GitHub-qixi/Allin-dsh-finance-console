@@ -291,9 +291,18 @@ body[data-ds-dark-theme] .fc-ask form,.fc[data-dark] .fc-ask form { border-color
 .fc-upload { position:relative; overflow:hidden; cursor:pointer }
 .fc-upload input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100% }
 .fc-detail { display:grid; gap:14px; white-space:pre-wrap; overflow-wrap:anywhere }
-.fc-progress { display:flex; gap:8px }
-.fc-progress button { border-top:6px solid var(--surface); border-bottom:6px solid var(--surface); flex:1; background:var(--line); height:16px }
-.fc-progress [aria-pressed="true"] { background:var(--accent) }
+.fc-progress { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+.fc-progress button { font-size:13px; min-height:44px; text-align:center; color:var(--muted); background:var(--quiet); border:1px solid var(--line); border-radius:8px; padding:5px 2px }
+.fc-progress button:hover { color:var(--accent); background:var(--hover) }
+.fc-progress [aria-current] { color:var(--accent); background:var(--soft); border-color:currentColor; font-weight:600 }
+.fc-first-customer { flex:none }
+.fc-first-date { display:flex; align-items:flex-start; gap:10px; padding:13px; background:var(--quiet); border-radius:10px; font-size:13px }
+.fc-first-date svg { flex-shrink:0; color:var(--accent) }
+.fc-first-date small { margin-top:4px }
+.fc-task-preview { border-top:1px solid var(--line) }
+.fc-task-preview summary { padding-block:11px; font-weight:600 }
+.fc-modal .fc-task-preview[open] summary { margin-bottom:0 }
+.fc-task-preview pre { font-family:inherit; line-height:1.7; margin:0; overflow:visible }
 .fc-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); max-height:178px; overflow:auto; gap:6px; padding:3px; scrollbar-width:thin }
 .fc-choices button { padding:8px; border-radius:7px; gap:7px; display:flex; align-items:center; color:var(--muted); font-size:12px; border:1px solid var(--line); overflow-wrap:anywhere }
 .fc-choices button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); background:var(--soft) }

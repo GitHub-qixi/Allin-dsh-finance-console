@@ -268,8 +268,10 @@ export function TaskDialog({ item }) {
   const [saving, setSaving] = useState(null)
   if (saving) return <CatalogEditor item={saving} back={()=>setSaving(null)}
     proceed={row=>show('run',{ ...row,subject,period })}/>
+  const sites = ids.map(id => byId(data.entries,id)).filter(Boolean)
+  // 预览和派发共用当前表单生成的同一段文本，预览本身不创建会话。
+  const prompt = instruction({ sites, task, subject, period, skill: item.skill, readOnly })
   function dispatch(mode) {
-    const sites = ids.map(id => byId(data.entries,id)).filter(Boolean)
     if (sites.length !== ids.length) throw new Error('平台列表有更新，请重新打开任务')
     if (!sites.length && (!item.skill || mode === 'save')) throw new Error('请至少选择一个平台')
     if (!task.trim()) throw new Error('请填写任务')
@@ -278,7 +280,6 @@ export function TaskDialog({ item }) {
         name:QUERIES.find(q => q[2] === task)?.[0] || '', steps:task.split('\n') })
       return
     }
-    const prompt = instruction({ sites, task, subject, period, skill: item.skill, readOnly })
     return launch({ sites, prompt, send:mode !== 'draft' })
   }
   return <Modal title={item.skill ? '使用技能 ' + item.skill : '跨平台任务'} wide onSubmit={dispatch} submit="发送给助手"
@@ -309,7 +310,14 @@ export function TaskDialog({ item }) {
       <Field label="客户或业务主体（可选）"><input value={subject} onChange={e => setSubject(e.target.value)}/></Field>
       <Field label="所属期（可选）"><input type="month" value={period} onChange={e => setPeriod(e.target.value)}/></Field>
     </div>
-    <small>{readOnly ? '仅读取和整理资料。' : '要求助手在提交、支付或对外发送前先向你确认。'}「填入对话」保留为草稿，「发送给助手」会把任务交给当前 DSH 模型。平台操作需启用浏览器工具。</small>
+    <details className="fc-task-preview">
+      <summary>预览给助手的指令</summary>
+      {!task.trim() ? <p>先填写任务内容。</p>
+        : !sites.length && !item.skill ? <p>请选择要查询的平台。</p>
+        : sites.length !== ids.length ? <p>平台列表有更新，请重新打开任务。</p>
+        : <pre className="fc-preview">{prompt}</pre>}
+    </details>
+    <small>{readOnly ? '要求助手只读查询。' : '要求助手在提交、支付或对外发送前先向你确认。'}「填入对话」只留草稿，「发送给助手」会立即交给当前 DSH 模型。操作网页需启用浏览器工具。</small>
   </Modal>
 }
 

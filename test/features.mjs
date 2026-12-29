@@ -40,6 +40,43 @@ function scenario(name,steps,options={}) {
   })
 }
 
+scenario('首次跟进日期、指引跳转和草稿预览均在本地完成',async ({
+  page,dialog,click,action,label,snapshot,outbound,
+})=>{
+  await page.getByTitle('2026-12-31').click()
+  assert.match(await page.locator('.fc-first-date').innerText(),/12 月 31 日/)
+  await click('查看指引')
+  const current=dialog.locator('[aria-current="step"]')
+  assert.equal(await current.innerText(),'打开平台')
+  await action('客户跟进')
+  assert.equal(await current.innerText(),'客户跟进')
+  await action('核对资料')
+  await action('试试联查')
+  const preview=dialog.locator('.fc-task-preview')
+  await preview.locator('summary').press('Enter')
+  assert.match(await preview.innerText(),/先填写任务/)
+  await label('任务内容').fill('只读核对上月票账')
+  assert.match(await preview.innerText(),/请选择要查询的平台/)
+  await action('票账核对')
+  await label('客户或业务主体（可选）').fill('演示客户 <A>')
+  await action('协助操作')
+  const text=preview.locator('pre')
+  assert.match(await text.textContent(),/本次明确确认/)
+  await action('只读查询')
+  const expected=await text.textContent()
+  assert.match(expected,/演示客户 <A>/)
+  assert.match(expected,/禁止写入、提交或发送消息/)
+  assert.doesNotMatch(expected,/本次明确确认/)
+  assert.equal(await text.evaluate(n=>n.scrollWidth<=n.clientWidth+1 && n.scrollHeight<=n.clientHeight+1),true)
+  const state=await snapshot()
+  assert.deepEqual([state.tabs,state.sent,state.drafts,outbound],[[],[],{},[]])
+  await action('填入对话')
+  await page.waitForFunction(()=>window.observed.drafts['session-1'])
+  const result=await snapshot()
+  assert.equal(result.drafts['session-1'],expected)
+  assert.deepEqual([result.sent,outbound],[[],[]])
+},{width:320,height:640,email:false})
+
 scenario('桌面试用三轮任务回归，单项催收、下月安排及只读票账草稿',async ({
   page,shot,desk,outbound,stored,snapshot,back,click,inRow,label,
 })=>{

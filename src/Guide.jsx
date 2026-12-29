@@ -6,12 +6,12 @@ import { TYPES, STATUS, monthLabel } from '../shared/followup.js'
 import { matchingSite } from './store.js'
 
 const steps = [
-  { title:'打开第一个平台', icon:Globe, text:'先在 DSH 左栏添加或选择工作区。点「侧栏浏览器」打开空白页，或从平台中心直接进入网站。请在原网站完成登录，工作台不会保存账号或密码。',
-    hint:'网站禁止嵌入时，可用平台行的外部打开图标，或在浏览器标签中选择系统浏览器。', action:'选择平台' },
-  { title:'让助手核对资料', icon:Sparkles, text:'在跨平台联查中选择网站和任务，填写业务主体与所属期。首次使用可以先选「只读查询」和「填入对话」，检查指令后再发送。',
-    hint:'实际操作网页需要当前会话可用的浏览器工具。需要登录、扫码或确认申报时，请本人完成。', action:'试试联查' },
-  { title:'安排催单和续约', icon:Bot, text:'添加客户后选择「保存并跟进」。设置日期、提醒频率和通知对象。首次建议选「仅工作台」，到提醒日点「现在提醒我」只处理这一项。',
-    hint:'DSH 运行时每天会巡检。资料催收可逐项登记收件，查看缺件话术。收齐后可安排下月，核对本期票账。', action:'添加客户' },
+  { label:'打开平台', title:'打开第一个平台', icon:Globe, text:'在 DSH 左栏选择工作区，再从「平台中心」打开网站。请在原站登录，工作台不会保存账号或密码。',
+    hint:'网站不允许嵌入时，点平台旁的外部打开图标，改用系统浏览器。', action:'选择平台' },
+  { label:'核对资料', title:'让助手核对资料', icon:Sparkles, text:'在「跨平台联查」中选择网站和任务。先用「只读查询」，展开「预览给助手的指令」，核对客户和所属期。',
+    hint:'「填入对话」只留草稿。操作网页需要会话已启用浏览器工具。登录、扫码和确认申报请本人完成。', action:'试试联查' },
+  { label:'客户跟进', title:'安排催单和续约', icon:Bot, text:'添加客户后点「保存并跟进」，选日期、频率和通知对象。首次可选「仅工作台」，到期后点「现在提醒我」。',
+    hint:'「现在提醒我」只处理当前这一项。催收资料时可逐项登记，收齐后再安排下月。', action:'添加客户' },
 ]
 export function Guide() {
   const { go, show, save, data, hide } = useDesk()
@@ -24,9 +24,10 @@ export function Guide() {
     {index ? <Btn onClick={() => set(index-1)}>上一步</Btn> : <Btn onClick={finish}>跳过指引</Btn>}
     <Btn kind="primary" onClick={() => index === 2 ? finish() : set(index+1)}>{index === 2 ? '完成指引' : '下一步'}<ArrowRight size={15}/></Btn>
   </>}>
-    <div className="fc-progress">{steps.map((s,i) => <button key={s.title} aria-label={s.title}
-      aria-pressed={i<=index} onClick={() => set(i)}/>)}</div>
-    <div className="fc-actions"><Mark tone="books" icon={step.icon}/><h2>{index+1} / 3　{step.title}</h2></div>
+    <div className="fc-progress" role="group" aria-label="指引步骤">{steps.map((s,i) =>
+      <button type="button" key={s.title} aria-current={i===index ? 'step' : undefined}
+        onClick={() => set(i)}>{s.label}</button>)}</div>
+    <div className="fc-actions" aria-live="polite"><Mark tone="books" icon={step.icon}/><h2>{index+1} / 3　{step.title}</h2></div>
     <p>{step.text}</p><p className="fc-guide-tip">{step.hint}</p>
     <Btn kind="link" onClick={() => index === 0 ? go('platforms') : index === 1 ? show('task') : show('customer')}>{step.action}<ChevronRight size={15}/></Btn>
     <hr/><div className="fc-actions">
